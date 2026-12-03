@@ -1,21 +1,25 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
-  ShoppingCart,
   PackageSearch,
   X,
 } from "lucide-react";
 
 import usePOS from "./hooks/usePOS";
+import useCustomers from "../customers/useCustomers";
 
 import ProductFilter from "./components/ProductFilter";
+import ProductFormModal from "../inventory/components/ProductFormModal";
 import ProductCard from "./components/ProductCard";
 import Cart from "./components/Cart";
 import PaymentModal from "./components/PaymentModal";
 import ReceiptModal from "./components/ReceiptModal";
 
 import type { Product } from "./types/pos.types";
+
+// No login system yet, so every sale is recorded under this cashier.
+const CASHIER = "Sing";
 
 export default function POS() {
   const pos = usePOS();
@@ -36,6 +40,16 @@ export default function POS() {
   const [customerId, setCustomerId] =
     useState("walkin");
 
+  const { findCustomer } = useCustomers();
+
+  const customerLevel =
+    findCustomer(customerId)?.priceLevel ?? "retail";
+
+  // Re-price only when the level changes; pos.setPriceLevel is recreated every render.
+  useEffect(() => {
+    pos.setPriceLevel(customerLevel);
+  }, [customerLevel]);
+
   // ==============================
   // PAYMENT STATE
   // ==============================
@@ -44,6 +58,9 @@ export default function POS() {
     useState(false);
 
   const [message, setMessage] = useState("");
+
+  const [addingProduct, setAddingProduct] =
+    useState(false);
 
   // ==============================
   // AVAILABLE MODELS
@@ -78,6 +95,7 @@ export default function POS() {
         product.sku,
         product.barcode,
         product.oem,
+        (product as { partsNumber?: string }).partsNumber,
         product.brand,
         product.model,
       ].some((value) =>
@@ -224,26 +242,6 @@ export default function POS() {
   return (
     <div className="min-w-0 space-y-5">
 
-      {/* PAGE HEADER */}
-
-      <div className="flex items-center gap-4">
-
-        <div className="shrink-0 rounded-2xl bg-[#14243A] p-4 text-white">
-          <ShoppingCart size={26} />
-        </div>
-
-        <div>
-          <h1 className="text-2xl font-bold text-[#14243A]">
-            ຂາຍອາໄຫຼ່
-          </h1>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Auto Parts Point of Sale
-          </p>
-        </div>
-
-      </div>
-
       {/* ERROR MESSAGE */}
 
       {message && (
@@ -291,7 +289,14 @@ export default function POS() {
             setModel={setModel}
             models={models}
             onScan={handleScan}
+            priceLevel={pos.priceLevel}
+            onPriceLevel={pos.setPriceLevel}
+            onAddProduct={() => setAddingProduct(true)}
           />
+
+          {addingProduct && (
+            <ProductFormModal onClose={() => setAddingProduct(false)} />
+          )}
 
           {/* PRODUCT HEADER */}
 
@@ -404,9 +409,10 @@ export default function POS() {
           total={pos.total}
 
           customerId={customerId}
-          cashierName="Sing"
+          cashierName={CASHIER}
 
           onDiscount={pos.setDiscount}
+          onCustomerChange={setCustomerId}
 
           onClose={() => {
             setShowPayment(false);
@@ -415,9 +421,9 @@ export default function POS() {
           onConfirm={(payment) => {
 
             const success =
-              pos.checkout(payment);
+              pos.checkout(payment, CASHIER);
 
-            if (success) {
+            if (success === true) {
               setShowPayment(false);
               setCustomerId("walkin");
               setMessage("");

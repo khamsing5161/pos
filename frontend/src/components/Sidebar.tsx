@@ -67,17 +67,17 @@ export default function Sidebar({
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto px-4 py-6">
+        <nav className="flex-1 overflow-y-auto px-4 py-4">
           {navigation.map((group) => (
             <div
               key={group.title}
-              className="mb-7"
+              className="mb-4"
             >
-              <p className="mb-3 px-3 text-[10px] font-semibold tracking-widest text-slate-400">
+              <p className="mb-2 px-3 text-[10px] font-semibold tracking-widest text-slate-400">
                 {group.title}
               </p>
 
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const Icon = item.icon;
 
@@ -89,7 +89,7 @@ export default function Sidebar({
                       onClick={onClose}
                       className={({ isActive }) => `
                         flex items-center gap-3
-                        rounded-lg px-3 py-3
+                        rounded-lg px-3 py-2.5
                         text-sm font-medium
                         transition-all duration-200
                         ${
@@ -121,8 +121,8 @@ export default function Sidebar({
         </nav>
 
         {/* User Profile */}
-        <div className="border-t border-white/10 p-4">
-          <div className="flex items-center gap-3 rounded-xl bg-white/5 p-3">
+        <div className="border-t border-white/10 p-3">
+          <div className="flex items-center gap-3 rounded-xl bg-white/5 p-2.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10">
               <CircleUserRound size={23} />
             </div>
@@ -138,7 +138,7 @@ export default function Sidebar({
             </div>
           </div>
 
-          <p className="mt-4 text-center text-[10px] text-slate-500">
+          <p className="mt-2 text-center text-[10px] text-slate-500">
             Auto Parts POS © 2026
           </p>
         </div>

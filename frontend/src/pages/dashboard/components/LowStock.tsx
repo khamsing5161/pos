@@ -37,7 +37,7 @@ export default function LowStock() {
               </div>
 
               <div className="text-right">
-                <span className="rounded-md bg-red-50 px-2 py-1 text-xs font-semibold text-red-600">
+                <span className="rounded-md bg-orange-50 px-2 py-1 text-xs font-semibold text-accent">
                   {product.stock} ອັນ
                 </span>
 
@@ -53,7 +53,7 @@ export default function LowStock() {
         to="/purchase"
         className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-orange-50 px-4 py-3 text-sm font-semibold text-orange-600 transition-colors hover:bg-orange-100"
       >
-        ຈັດຊື້ສິນຄ້າ
+        ເພີ່ມສະຕ໊ອກສິນຄ້າ
         <ArrowRight size={17} />
       </Link>
     </section>

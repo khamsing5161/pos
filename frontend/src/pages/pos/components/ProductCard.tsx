@@ -55,7 +55,7 @@ export default function ProductCard({
         <p className={`my-3 text-xs ${
           availableStock > 0
             ? "text-green-600"
-            : "text-red-600"
+            : "text-accent"
         }`}>
           ຄົງເຫຼືອ: {availableStock}
         </p>

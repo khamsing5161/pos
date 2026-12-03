@@ -10,6 +10,7 @@ import {
   ImagePlus,
   CheckCircle2,
   ReceiptText,
+  ArrowLeftRight,
 } from "lucide-react";
 
 import {
@@ -25,6 +26,8 @@ import type {
   PaymentMethod,
   Currency,
 } from "../types/pos.types";
+
+import useCustomers from "../../customers/useCustomers";
 
 // ==============================
 // PROPS
@@ -42,8 +45,9 @@ interface Props {
   cashierName?: string;
 
   onDiscount: (value: number) => void;
+  onCustomerChange: (id: string) => void;
   onClose: () => void;
-  onConfirm: (payment: PaymentInput) => boolean;
+  onConfirm: (payment: PaymentInput) => true | string;
 }
 
 // ==============================
@@ -54,12 +58,6 @@ const formatMoney = (value: number) =>
   `₭${(
     Number.isFinite(value) ? value : 0
   ).toLocaleString("en-US")}`;
-
-const customerNames: Record<string, string> = {
-  walkin: "ລູກຄ້າທົ່ວໄປ",
-  "1": "Garage A",
-  "2": "Garage B",
-};
 
 const categoryNames: Record<string, string> = {
   Filter: "ກອງ",
@@ -112,18 +110,37 @@ const currencies: Currency[] = [
   "USD",
 ];
 
+const currencySymbols: Record<Currency, string> = {
+  LAK: "₭",
+  THB: "฿",
+  USD: "$",
+};
+
+// Rounded up so the converted cash never falls short of the LAK total.
+const toForeign = (lak: number, rate: number) =>
+  rate > 0 ? Math.ceil(lak / rate) : 0;
+
+const formatForeign = (
+  value: number,
+  currency: Currency
+) =>
+  `${currencySymbols[currency]}${value.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
 // ==============================
 // CSS CLASSES
 // ==============================
 
 const inputClass = `
   w-full min-w-0 rounded-xl
-  border border-red-200
+  border border-slate-200
   bg-white px-3 py-2.5
   text-sm text-slate-700
   outline-none
-  focus:border-red-500
-  focus:ring-2 focus:ring-red-100
+  focus:border-accent
+  focus:ring-2 focus:ring-orange-100
   disabled:bg-slate-50
   disabled:text-slate-400
 `;
@@ -145,8 +162,8 @@ const optionClass = (
   disabled:opacity-50
   ${
     active
-      ? "border-red-600 bg-[#E21D23] font-semibold text-white"
-      : "border-red-200 bg-white text-slate-600 hover:bg-red-50"
+      ? "border-accent bg-accent font-semibold text-white"
+      : "border-slate-200 bg-white text-slate-600 hover:bg-orange-50"
   }
 `;
 
@@ -163,9 +180,12 @@ export default function PaymentModal({
   customerId,
   cashierName = "Sing",
   onDiscount,
+  onCustomerChange,
   onClose,
   onConfirm,
 }: Props) {
+
+  const { customers, nameOf } = useCustomers();
 
   // ============================
   // STATE
@@ -393,11 +413,14 @@ export default function PaymentModal({
       Math.round(taxable * 0.1);
 
     if (paymentType === "full") {
-      if (
-        paymentMethod === "cash" &&
-        currency === "LAK"
-      ) {
-        setCashAmount(String(nextTotal));
+      if (paymentMethod === "cash") {
+        setCashAmount(
+          String(
+            currency === "LAK"
+              ? nextTotal
+              : toForeign(nextTotal, Number(exchangeRate))
+          )
+        );
       }
 
       if (paymentMethod === "transfer") {
@@ -435,6 +458,28 @@ export default function PaymentModal({
 
     setError("");
   };
+
+  const handleExchangeRate = (
+    value: string
+  ) => {
+    setExchangeRate(value);
+
+    if (
+      paymentType === "full" &&
+      paymentMethod === "cash"
+    ) {
+      setCashAmount(
+        String(toForeign(total, Number(value)))
+      );
+    }
+
+    setError("");
+  };
+
+  const foreignTotal =
+    currency !== "LAK"
+      ? toForeign(total, Number(exchangeRate))
+      : 0;
 
   // ============================
   // CONFIRM PAYMENT
@@ -502,10 +547,8 @@ export default function PaymentModal({
 
     const success = onConfirm(payment);
 
-    if (!success) {
-      setError(
-        "ບໍ່ສາມາດຢືນຢັນການຊຳລະໄດ້"
-      );
+    if (success !== true) {
+      setError(success);
     }
   };
 
@@ -546,8 +589,8 @@ export default function PaymentModal({
             flex shrink-0
             items-center justify-between
             bg-gradient-to-r
-            from-[#E21D23]
-            to-[#F29B9B]
+            from-primary
+            to-slate-600
             px-5 py-3
             text-white
           "
@@ -563,8 +606,7 @@ export default function PaymentModal({
               </h2>
 
               <p className="text-xs text-white/90">
-                {customerNames[customerId] ||
-                  customerId}
+                {nameOf(customerId)}
               </p>
             </div>
           </div>
@@ -762,6 +804,38 @@ export default function PaymentModal({
             {isCredit && (
               <div className="space-y-3">
 
+                {/* Credit Customer */}
+
+                <div>
+                  <label className={labelClass}>
+                    ລູກຄ້າ <span className="text-accent">*</span>
+                  </label>
+
+                  <select
+                    aria-label="Credit customer"
+                    value={customerId === "walkin" ? "" : customerId}
+                    onChange={(e) => {
+                      onCustomerChange(e.target.value || "walkin");
+                      setError("");
+                    }}
+                    className={inputClass}
+                  >
+                    <option value="">-- ເລືອກລູກຄ້າ --</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                        {c.phone ? ` · ${c.phone}` : ""}
+                      </option>
+                    ))}
+                  </select>
+
+                  {customerId === "walkin" && (
+                    <p className="mt-2 text-[11px] text-accent">
+                      ແບ່ງຈ່າຍ ແລະ ຕິດໜີ້ ຕ້ອງເລືອກລູກຄ້າກ່ອນ
+                    </p>
+                  )}
+                </div>
+
                 {/* Credit Information */}
 
                 <div
@@ -885,7 +959,7 @@ export default function PaymentModal({
                         "percent"
                       )
                     }
-                    className="rounded-full border border-red-200 px-3 py-1 text-xs text-red-600 hover:bg-red-50"
+                    className="rounded-full border border-slate-200 px-3 py-1 text-xs text-accent hover:bg-orange-50"
                   >
                     {percent}%
                   </button>
@@ -899,7 +973,7 @@ export default function PaymentModal({
                       "amount"
                     )
                   }
-                  className="rounded-full border border-red-200 px-3 py-1 text-xs text-red-600 hover:bg-red-50"
+                  className="rounded-full border border-slate-200 px-3 py-1 text-xs text-accent hover:bg-orange-50"
                 >
                   50,000₭
                 </button>
@@ -908,7 +982,7 @@ export default function PaymentModal({
 
               <div className="flex items-center gap-2">
 
-                <div className="flex shrink-0 rounded-xl border border-red-100 bg-red-50 p-1">
+                <div className="flex shrink-0 rounded-xl border border-slate-200 bg-orange-50 p-1">
 
                   <button
                     type="button"
@@ -922,7 +996,7 @@ export default function PaymentModal({
                       rounded-lg px-3 py-2 text-xs
                       ${
                         discountType === "amount"
-                          ? "bg-[#E21D23] text-white"
+                          ? "bg-accent text-white"
                           : "text-slate-500"
                       }
                     `}
@@ -953,7 +1027,7 @@ export default function PaymentModal({
                       rounded-lg px-3 py-2 text-xs
                       ${
                         discountType === "percent"
-                          ? "bg-[#E21D23] text-white"
+                          ? "bg-accent text-white"
                           : "text-slate-500"
                       }
                     `}
@@ -1016,12 +1090,20 @@ export default function PaymentModal({
             <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-3 text-sm font-bold text-slate-800">
 
               <span>
-                ຍອດທີ່ຕ້ອງຊຳລະ:
+                ຍອດທີ່ຕ້ອງຊຳລະ
               </span>
 
-              <span>
-                {formatMoney(total)}
-              </span>
+              <div className="text-right">
+                <div>
+                  {formatMoney(total)}
+                </div>
+
+                {usesCash && foreignTotal > 0 && (
+                  <div className="text-xs font-normal text-slate-400">
+                    ≈ {formatForeign(foreignTotal, currency)}
+                  </div>
+                )}
+              </div>
 
             </div>
 
@@ -1051,8 +1133,8 @@ export default function PaymentModal({
                         disabled:opacity-50
                         ${
                           currency === value
-                            ? "border-red-600 bg-[#E21D23] text-white"
-                            : "border-red-200 text-slate-500"
+                            ? "border-accent bg-accent text-white"
+                            : "border-slate-200 text-slate-500"
                         }
                       `}
                     >
@@ -1070,9 +1152,9 @@ export default function PaymentModal({
             {usesCash && currency !== "LAK" && (
               <div>
 
-                <label className={labelClass}>
-                  ອັດຕາແລກປ່ຽນ
-                  (1 {currency} = LAK)
+                <label className={`${labelClass} flex items-center gap-1.5`}>
+                  <ArrowLeftRight size={13} />
+                  RATE (1 {currency} = ? LAK)
                 </label>
 
                 <input
@@ -1081,10 +1163,14 @@ export default function PaymentModal({
                   step="any"
                   value={exchangeRate}
                   onChange={(e) =>
-                    setExchangeRate(e.target.value)
+                    handleExchangeRate(e.target.value)
                   }
-                  className={inputClass}
+                  className={`${inputClass} text-right`}
                 />
+
+                <p className="mt-1.5 text-right text-xs text-slate-400">
+                  ຍອດທີ່ຕ້ອງຈ່າຍ ≈ {formatForeign(foreignTotal, currency)}
+                </p>
 
               </div>
             )}
@@ -1129,7 +1215,7 @@ export default function PaymentModal({
 
                 {usesCash && currency !== "LAK" && (
                   <p className="mt-2 text-xs text-slate-500">
-                    {formatMoney(result.cashLAK)}
+                    ≈ {formatMoney(result.cashLAK)}
                   </p>
                 )}
 
@@ -1191,7 +1277,7 @@ export default function PaymentModal({
                   >
                     <X
                       size={16}
-                      className="text-red-500"
+                      className="text-accent"
                     />
                   </button>
 
@@ -1206,7 +1292,7 @@ export default function PaymentModal({
                     text-slate-400
                     ${
                       usesTransfer
-                        ? "cursor-pointer hover:bg-red-50"
+                        ? "cursor-pointer hover:bg-orange-50"
                         : "cursor-not-allowed opacity-40"
                     }
                   `}
@@ -1254,7 +1340,7 @@ export default function PaymentModal({
 
             {/* Balance */}
 
-            <div className="rounded-2xl bg-[#FCF5F5] px-4 py-5 text-center">
+            <div className="rounded-2xl bg-orange-50 px-4 py-5 text-center">
 
               <p className="text-xs text-slate-500">
                 {result.change > 0
@@ -1268,7 +1354,7 @@ export default function PaymentModal({
                   ${
                     result.change > 0
                       ? "text-green-600"
-                      : "text-[#E21D23]"
+                      : "text-red-600"
                   }
                 `}
               >
@@ -1287,17 +1373,6 @@ export default function PaymentModal({
 
             </div>
 
-            {/* Error */}
-
-            {error && (
-              <div
-                role="alert"
-                className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-600"
-              >
-                {error}
-              </div>
-            )}
-
           </div>
         </div>
 
@@ -1305,7 +1380,16 @@ export default function PaymentModal({
             FOOTER
         ===================== */}
 
-        <footer className="flex shrink-0 items-center justify-end border-t border-red-100 bg-white px-4 py-3">
+        <footer className="flex shrink-0 flex-col items-stretch gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-end">
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600 sm:mr-auto"
+            >
+              {error}
+            </div>
+          )}
 
           <button
             type="button"
@@ -1315,10 +1399,10 @@ export default function PaymentModal({
               flex min-h-[42px]
               w-full items-center
               justify-center gap-2
-              rounded-xl bg-[#E21D23]
+              rounded-xl bg-accent
               px-5 py-3 text-sm
               font-semibold text-white
-              hover:bg-red-700
+              hover:bg-accent-hover
               disabled:opacity-40
               sm:w-auto
             "

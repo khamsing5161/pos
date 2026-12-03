@@ -27,7 +27,7 @@ const actions = [
     style: "bg-purple-50 text-purple-600",
   },
   {
-    title: "ຈັດຊື້ສິນຄ້າ",
+    title: "ເພີ່ມສະຕ໊ອກສິນຄ້າ",
     path: "/purchase",
     icon: ShoppingBag,
     style: "bg-green-50 text-green-600",

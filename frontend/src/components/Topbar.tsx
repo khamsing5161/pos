@@ -20,7 +20,12 @@ export default function Topbar({
 
   const currentPage = navigation
     .flatMap((group) => group.items)
-    .find((item) => item.path === location.pathname);
+    .find(
+      (item) =>
+        item.path === location.pathname ||
+        (item.path !== "/" &&
+          location.pathname.startsWith(`${item.path}/`))
+    );
 
   const today = new Intl.DateTimeFormat("lo-LA", {
     day: "numeric",

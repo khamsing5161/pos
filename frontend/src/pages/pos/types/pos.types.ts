@@ -16,6 +16,7 @@ export interface Product {
   items?: {
     productId: number;
     quantity: number;
+    free?: boolean;
   }[];
 }
 

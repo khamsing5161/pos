@@ -9,9 +9,18 @@ import {
   Trash2,
   ShoppingCart,
   ChevronDown,
+  ChevronRight,
+  Search,
+  TriangleAlert,
+  UserPlus,
 } from "lucide-react";
 
 import type { CartItem } from "../types/pos.types";
+import useCustomers from "../../customers/useCustomers";
+import useInventory from "../../inventory/hooks/useInventory";
+import CustomerFormModal from "../../customers/CustomerFormModal";
+import { genderLabels, initials } from "../../customers/options";
+import { WALK_IN, WALK_IN_NAME } from "../../../context/CustomerContext";
 
 // =====================================
 // PROPS
@@ -51,24 +60,17 @@ const categoryNames: Record<string, string> = {
   Package: "ຊຸດສິນຄ້າ",
 };
 
-// =====================================
-// MOCK CUSTOMERS
-// =====================================
-
-const customers = [
-  {
-    id: "walkin",
-    name: "ລູກຄ້າທົ່ວໄປ",
-  },
-  {
-    id: "1",
-    name: "Garage A",
-  },
-  {
-    id: "2",
-    name: "Garage B",
-  },
-];
+interface CartRow {
+  key: string;
+  name: string;
+  sub: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  free: boolean;
+  cost: number;
+  stockLeft: number;
+}
 
 // =====================================
 // FORMAT MONEY
@@ -108,11 +110,109 @@ export default function Cart({
   const [showCustomers, setShowCustomers] =
     useState(false);
 
-  // Selected Customer
+  const [customerSearch, setCustomerSearch] =
+    useState("");
+
+  const { customers: saved } = useCustomers();
+  const { products } = useInventory();
+
+  const customers = [
+    { id: WALK_IN, name: WALK_IN_NAME, phone: "" },
+    ...saved,
+  ];
 
   const selectedCustomer = customers.find(
     (customer) => customer.id === customerId
   );
+
+  const selectedSaved = saved.find(
+    (customer) => customer.id === customerId
+  );
+
+  const [addingCustomer, setAddingCustomer] =
+    useState(false);
+
+  const customerQuery = customerSearch.trim().toLowerCase();
+  const compact = (s: string) => s.replace(/[\s-]/g, "").toLowerCase();
+
+  // Matches name, code, phone (ignoring spaces/dashes) or any vehicle plate.
+  const customerOptions = customers.filter((c) => {
+    if (!customerQuery) return true;
+    const q = compact(customerQuery);
+    const plates = "vehicles" in c ? c.vehicles.map((v) => v.plate) : [];
+    const code = "code" in c ? c.code : "";
+    return (
+      c.name.toLowerCase().includes(customerQuery) ||
+      compact(code).includes(q) ||
+      (q !== "" && compact(c.phone).includes(q)) ||
+      plates.some((p) => compact(p).includes(q))
+    );
+  });
+
+  // Stock still free after everything in the cart, per stocked product.
+  const required: Record<number, number> = {};
+  for (const { product, quantity } of cart) {
+    for (const part of product.type === "package" ? product.items ?? [] : [{ productId: product.id, quantity: 1 }]) {
+      required[part.productId] = (required[part.productId] ?? 0) + part.quantity * quantity;
+    }
+  }
+  const stockLeft = (id: number) =>
+    (products.find((p) => p.id === id)?.stock ?? 0) - (required[id] ?? 0);
+
+  // A package is shown as one row per product inside it. Paid rows split the
+  // package price by their normal price; free rows cost the customer nothing.
+  const rowsFor = (item: CartItem): CartRow[] => {
+    const { product, quantity } = item;
+
+    if (product.type !== "package") {
+      const unit = products.find((p) => p.id === product.id)?.unit;
+      return [
+        {
+          key: String(product.id),
+          name: product.name,
+          sub: [product.sku, product.brand, product.model].filter(Boolean).join(" · "),
+          quantity,
+          unit: unit || "ອັນ",
+          unitPrice: product.price,
+          free: false,
+          cost: 0,
+          stockLeft: stockLeft(product.id),
+        },
+      ];
+    }
+
+    const parts = (product.items ?? []).map((c) => ({ ...c, info: products.find((p) => p.id === c.productId) }));
+    const paid = parts.filter((c) => !c.free);
+    const paidNormal = paid.reduce((s, c) => s + (c.info?.price ?? 0) * c.quantity, 0);
+
+    let allocated = 0;
+    return parts.map((c, i) => {
+      let share = 0;
+      if (!c.free) {
+        const isLast = c === paid[paid.length - 1];
+        share = isLast
+          ? product.price - allocated
+          : Math.round(
+              paidNormal > 0
+                ? (product.price * (c.info?.price ?? 0) * c.quantity) / paidNormal
+                : product.price / paid.length
+            );
+        allocated += share;
+      }
+
+      return {
+        key: `${product.id}-${i}`,
+        name: `${product.name} · ${c.info?.name ?? "ສິນຄ້າຖືກລົບ"}${c.free ? " (ແຖມ)" : ""}`,
+        sub: "",
+        quantity: c.quantity * quantity,
+        unit: c.info?.unit || "ອັນ",
+        unitPrice: c.quantity ? share / c.quantity : 0,
+        free: Boolean(c.free),
+        cost: (c.info?.cost ?? 0) * c.quantity * quantity,
+        stockLeft: stockLeft(c.productId),
+      };
+    });
+  };
 
   // =====================================
   // GROUP PRODUCTS
@@ -121,8 +221,14 @@ export default function Cart({
   const groupedCart = cart.reduce<
     Record<string, CartItem[]>
   >((groups, item) => {
+    // Packages are listed under the category of their first product.
+    const firstPart =
+      item.product.type === "package"
+        ? products.find((p) => p.id === item.product.items?.[0]?.productId)
+        : undefined;
+
     const category =
-      item.product.category || "Other";
+      firstPart?.category || item.product.category || "Other";
 
     if (!groups[category]) {
       groups[category] = [];
@@ -142,7 +248,7 @@ export default function Cart({
       className="
         flex min-h-[480px] min-w-0
         flex-col rounded-3xl
-        border border-red-100
+        border border-slate-200
         bg-white shadow-sm
         xl:h-[calc(100dvh-120px)]
       "
@@ -154,22 +260,22 @@ export default function Cart({
       <div
         className="
           shrink-0 rounded-t-3xl
-          border-b border-red-100
+          border-b border-slate-200
           bg-white p-4
         "
       >
         {/* Title */}
 
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-[#E21D23]">
+          <h2 className="text-lg font-bold text-accent">
             ກະຕ່າ
           </h2>
 
           <span
             className="
-              rounded-full bg-red-50
+              rounded-full bg-orange-50
               px-4 py-1.5 text-sm
-              font-medium text-red-600
+              font-medium text-accent
             "
           >
             {cart.length} ລາຍການ
@@ -192,17 +298,36 @@ export default function Cart({
               px-4 py-3.5 text-left
               text-sm text-slate-500
               transition-colors
-              hover:border-red-300
+              hover:border-orange-300
             "
           >
-            <UserRound
-              size={18}
-              className="shrink-0 text-slate-400"
-            />
+            {selectedSaved?.photo ? (
+              <img
+                src={selectedSaved.photo}
+                alt=""
+                className="h-8 w-8 shrink-0 rounded-full object-cover"
+              />
+            ) : selectedSaved ? (
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-50 text-xs font-bold text-accent">
+                {initials(selectedSaved.name).slice(0, 1)}
+              </span>
+            ) : (
+              <UserRound
+                size={18}
+                className="shrink-0 text-slate-400"
+              />
+            )}
 
-            <span className="flex-1 truncate">
-              {selectedCustomer?.name ||
-                "ເລືອກລູກຄ້າ"}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">
+                {selectedCustomer?.name ||
+                  "ເລືອກລູກຄ້າ"}
+              </span>
+              {selectedSaved?.phone && (
+                <span className="block truncate text-xs text-slate-400">
+                  {selectedSaved.phone}
+                </span>
+              )}
             </span>
 
             <ChevronDown
@@ -221,39 +346,104 @@ export default function Cart({
           {/* Customer Dropdown */}
 
           {showCustomers && (
-            <div
-              className="
-                absolute left-0 right-0
-                top-full z-50 mt-2
-                rounded-xl border
-                border-slate-200
-                bg-white p-2 shadow-lg
-              "
-            >
-              {customers.map((customer) => (
-                <button
-                  type="button"
-                  key={customer.id}
-                  onClick={() => {
-                    onCustomerChange(customer.id);
-                    setShowCustomers(false);
-                  }}
-                  className={`
-                    block w-full rounded-lg
-                    px-4 py-3 text-left text-sm
-                    transition-colors
-                    hover:bg-red-50
-                    ${
-                      customerId === customer.id
-                        ? "bg-red-50 text-red-600"
-                        : "text-slate-600"
-                    }
-                  `}
-                >
-                  {customer.name}
-                </button>
-              ))}
+            <div className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+              <div className="border-b border-slate-100 p-3">
+                <div className="relative">
+                  <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    autoFocus
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    placeholder="ຄົ້ນຫາ ຊື່, ເບີໂທ, ທະບຽນລົດ..."
+                    className="w-full rounded-xl bg-slate-50 py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-orange-100"
+                  />
+                </div>
+              </div>
+
+              <div className="max-h-72 overflow-y-auto">
+                {customerOptions.map((customer) => {
+                  const saved = "code" in customer ? customer : undefined;
+                  const plates = saved?.vehicles.map((v) => v.plate).filter(Boolean).join(", ");
+                  const badge = !saved
+                    ? ""
+                    : saved.type === "company"
+                      ? "ນິຕິບຸກຄົນ"
+                      : saved.gender
+                        ? genderLabels[saved.gender]
+                        : "";
+
+                  return (
+                    <button
+                      type="button"
+                      key={customer.id}
+                      onClick={() => {
+                        onCustomerChange(customer.id);
+                        setShowCustomers(false);
+                        setCustomerSearch("");
+                      }}
+                      className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-orange-50/60 ${
+                        customerId === customer.id ? "bg-orange-50/70" : ""
+                      }`}
+                    >
+                      {saved?.photo ? (
+                        <img src={saved.photo} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+                      ) : (
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-orange-50 text-sm font-bold text-accent">
+                          {saved ? initials(customer.name).slice(0, 1) : <UserRound size={17} />}
+                        </span>
+                      )}
+
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-slate-800">{customer.name}</span>
+                        <span className="block truncate text-xs text-slate-400">
+                          {saved ? [saved.code, saved.phone, plates].filter(Boolean).join(" · ") : "ບໍ່ລະບຸລູກຄ້າ"}
+                        </span>
+                      </span>
+
+                      {badge && (
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] ${
+                            saved?.type === "company"
+                              ? "bg-slate-100 text-slate-600"
+                              : saved?.gender === "female"
+                                ? "bg-pink-50 text-pink-600"
+                                : "bg-blue-50 text-blue-600"
+                          }`}
+                        >
+                          {badge}
+                        </span>
+                      )}
+                      <ChevronRight size={15} className="shrink-0 text-slate-300" />
+                    </button>
+                  );
+                })}
+
+                {!customerOptions.length && (
+                  <p className="px-4 py-6 text-center text-xs text-slate-400">ບໍ່ພົບລູກຄ້າ</p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCustomers(false);
+                  setAddingCustomer(true);
+                }}
+                className="flex w-full items-center gap-2 border-t border-slate-100 px-4 py-3.5 text-sm font-medium text-accent hover:bg-orange-50/60"
+              >
+                <UserPlus size={16} /> ເພີ່ມລູກຄ້າໃໝ່
+              </button>
             </div>
+          )}
+
+          {addingCustomer && (
+            <CustomerFormModal
+              onClose={() => setAddingCustomer(false)}
+              onSaved={(id) => {
+                onCustomerChange(id);
+                setCustomerSearch("");
+              }}
+            />
           )}
         </div>
 
@@ -266,9 +456,9 @@ export default function Cart({
             onClick={onClear}
             className="
               flex items-center gap-2
-              text-sm text-red-400
+              text-sm text-accent
               transition-colors
-              hover:text-red-600
+              hover:text-accent
               disabled:cursor-not-allowed
               disabled:opacity-40
             "
@@ -355,221 +545,103 @@ export default function Cart({
 
                   {/* Product List */}
 
-                  {items.map((item) => {
-                    const product = item.product;
-
-                    const lineTotal =
-                      product.price * item.quantity;
-
-                    const available =
-                      getAvailableStock(product);
-
-                    return (
+                  {items.flatMap((item) =>
+                    rowsFor(item).map((row) => (
                       <div
-                        key={product.id}
-                        className="
-                          border-b border-slate-100
-                          py-4
-                        "
+                        key={row.key}
+                        className={`border-b border-slate-100 py-3 ${
+                          row.free ? "-mx-2 rounded-lg border-l-2 border-l-orange-400 bg-orange-50/60 px-2" : ""
+                        }`}
                       >
-                        <div
-                          className="
-                            flex flex-wrap
-                            items-center gap-x-3
-                            gap-y-3
-                          "
-                        >
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                           {/* Product Information */}
 
                           <div className="min-w-[130px] flex-1">
-                            <h4
-                              className="
-                                break-words
-                                text-sm font-medium
-                                leading-relaxed
-                                text-slate-800
-                              "
-                            >
-                              {product.name}
+                            <h4 className="break-words text-sm font-medium leading-relaxed text-slate-800">
+                              {row.name}
                             </h4>
-
-                            <p
-                              className="
-                                mt-1 break-words
-                                text-xs text-slate-400
-                              "
-                            >
-                              {[
-                                product.sku,
-                                product.brand,
-                                product.model,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-
-                            {product.type ===
-                              "package" && (
-                              <span
-                                className="
-                                  mt-1 inline-block
-                                  rounded-md
-                                  bg-orange-50
-                                  px-2 py-1
-                                  text-[10px]
-                                  text-orange-600
-                                "
-                              >
-                                Package
-                              </span>
+                            {row.sub && (
+                              <p className="mt-0.5 break-words text-xs text-slate-400">
+                                {row.sub}
+                              </p>
                             )}
                           </div>
 
-                          {/* Quantity Control */}
+                          {/* Quantity Control (package rows change the package count) */}
 
-                          <div
-                            className="
-                              flex shrink-0
-                              items-center
-                              rounded-full
-                              border border-slate-200
-                            "
-                          >
+                          <div className="flex shrink-0 items-center rounded-full border border-slate-200">
                             <button
                               type="button"
                               aria-label="Decrease quantity"
-                              onClick={() =>
-                                onQuantity(
-                                  product.id,
-                                  item.quantity - 1
-                                )
-                              }
-                              className="
-                                flex h-8 w-8
-                                items-center
-                                justify-center
-                                rounded-full
-                                text-slate-400
-                                hover:bg-red-50
-                                hover:text-red-600
-                              "
+                              onClick={() => onQuantity(item.product.id, item.quantity - 1)}
+                              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-orange-50 hover:text-accent"
                             >
                               <Minus size={14} />
                             </button>
 
-                            <span
-                              className="
-                                min-w-7 px-1
-                                text-center
-                                text-sm font-semibold
-                                text-slate-800
-                              "
-                            >
-                              {item.quantity}
+                            <span className="min-w-7 px-1 text-center text-sm font-semibold text-slate-800">
+                              {row.quantity}
                             </span>
 
                             <button
                               type="button"
                               aria-label="Increase quantity"
-                              disabled={available <= 0}
-                              onClick={() =>
-                                onQuantity(
-                                  product.id,
-                                  item.quantity + 1
-                                )
-                              }
-                              className="
-                                flex h-8 w-8
-                                items-center
-                                justify-center
-                                rounded-full
-                                text-slate-400
-                                hover:bg-red-50
-                                hover:text-red-600
-                                disabled:cursor-not-allowed
-                                disabled:opacity-30
-                              "
+                              disabled={getAvailableStock(item.product) <= 0}
+                              onClick={() => onQuantity(item.product.id, item.quantity + 1)}
+                              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-orange-50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-30"
                             >
                               <Plus size={14} />
                             </button>
                           </div>
 
-                          {/* Unit */}
-
-                          <span className="shrink-0 text-xs text-slate-400">
-                            {product.type ===
-                            "package"
-                              ? "ຊຸດ"
-                              : "ອັນ"}
-                          </span>
-
-                          <span className="text-xs text-slate-300">
-                            ×
-                          </span>
+                          <span className="shrink-0 text-xs text-slate-400">{row.unit}</span>
+                          <span className="text-xs text-slate-300">×</span>
 
                           {/* Unit Price */}
 
                           <div
-                            className="
-                              shrink-0 rounded-full
-                              bg-slate-100
-                              px-4 py-2
-                              text-sm font-medium
-                              text-slate-700
-                            "
+                            className={`min-w-[88px] shrink-0 rounded-full px-4 py-2 text-right text-sm font-medium ${
+                              row.free ? "bg-slate-100/70 text-slate-400" : "bg-slate-100 text-slate-700"
+                            }`}
                           >
-                            {formatNumber(
-                              product.price
-                            )}
+                            {formatNumber(Math.round(row.unitPrice))}
                           </div>
 
                           {/* Line Total */}
 
-                          <span
-                            className="
-                              ml-auto whitespace-nowrap
-                              text-sm font-bold
-                              text-slate-900
-                            "
-                          >
-                            {formatMoney(lineTotal)}
+                          <span className="ml-auto whitespace-nowrap text-sm font-bold text-slate-900">
+                            {formatMoney(Math.round(row.unitPrice * row.quantity))}
                           </span>
-
-                          {/* Remove Product */}
 
                           <button
                             type="button"
                             aria-label="Remove product"
-                            onClick={() =>
-                              onRemove(product.id)
-                            }
-                            className="
-                              shrink-0 rounded-lg
-                              p-2 text-slate-300
-                              transition-colors
-                              hover:bg-red-50
-                              hover:text-red-600
-                            "
+                            onClick={() => onRemove(item.product.id)}
+                            className="shrink-0 rounded-lg p-2 text-slate-300 transition-colors hover:bg-orange-50 hover:text-accent"
                           >
                             <Trash2 size={16} />
                           </button>
                         </div>
 
-                        {/* Stock Warning */}
+                        {/* Warnings */}
 
-                        {available <= 0 && (
-                          <p
-                            className="
-                              mt-2 text-right
-                              text-xs text-orange-600
-                            "
-                          >
-                            ເຖິງຈຳນວນສະຕັອກສູງສຸດແລ້ວ
-                          </p>
+                        {(row.stockLeft <= 0 || row.free) && (
+                          <div className="mt-1.5 space-y-0.5 text-right text-xs">
+                            {row.stockLeft <= 0 && (
+                              <p className="text-orange-600">
+                                ເກີນສະຕ໊ອກ (ເຫຼືອ {Math.max(0, row.stockLeft)})
+                              </p>
+                            )}
+                            {row.free && (
+                              <p className="flex items-center justify-end gap-1 text-orange-600">
+                                <TriangleAlert size={12} /> ຕົ້ນທຶນ: {formatMoney(row.cost)}
+                              </p>
+                            )}
+                          </div>
                         )}
                       </div>
-                    );
-                  })}
+                    ))
+                  )}
                 </div>
               );
             }
@@ -585,7 +657,7 @@ export default function Cart({
         className="
           shrink-0 space-y-3
           rounded-b-3xl
-          border-t border-red-100
+          border-t border-slate-200
           bg-white p-4
         "
       >
@@ -627,15 +699,15 @@ export default function Cart({
           className="
             flex flex-wrap items-center
             justify-between gap-2
-            border-t border-red-100
+            border-t border-slate-200
             pt-3
           "
         >
-          <span className="text-lg font-bold text-[#E21D23]">
+          <span className="text-lg font-bold text-accent">
             ລວມທັງໝົດ
           </span>
 
-          <span className="text-xl font-bold text-[#E21D23]">
+          <span className="text-xl font-bold text-accent">
             {formatMoney(total)}
           </span>
         </div>
@@ -652,7 +724,7 @@ export default function Cart({
           className="
             flex min-h-[60px] w-full
             items-center justify-center
-            rounded-2xl bg-[#E21D23]
+            rounded-2xl bg-accent
             px-4 py-4
             text-base font-bold text-white
             transition-all duration-200
