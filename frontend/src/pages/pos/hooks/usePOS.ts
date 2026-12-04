@@ -1,9 +1,14 @@
 
 import { useState } from "react";
 
-import {
-  products as initialProducts,
-} from "../data/products";
+import useInventory from "../../inventory/hooks/useInventory";
+import useSales from "../../sales/useSales";
+import useSettings from "../../settings/useSettings";
+import { packageStatus, soldCount } from "../../package/utils";
+import type { PriceLevel } from "../../customers/types";
+import { levelMarkup } from "../../customers/options";
+import type { InventoryProduct } from "../../inventory/types/inventory.types";
+
 
 import {
   calculatePayment,
@@ -16,7 +21,6 @@ import type {
   PaymentInput,
 } from "../types/pos.types";
 
-const VAT_RATE = 0.1;
 
 export default function usePOS() {
 
@@ -24,8 +28,56 @@ export default function usePOS() {
   // STATE
   // ============================
 
-  const [products, setProducts] =
-    useState<Product[]>(initialProducts);
+  const { products, movements, recordSale } =
+    useInventory();
+
+  const isPackageOpen = (id: number) => {
+    const pkg = products.find((p) => p.id === id);
+    return Boolean(pkg && packageStatus(pkg, movements) === "active");
+  };
+
+  // Remaining sales allowed by the package's usage limit.
+  const packageRemaining = (id: number) => {
+    const pkg = products.find((p) => p.id === id);
+    if (!pkg?.usageLimit) return Infinity;
+    return Math.max(0, pkg.usageLimit - soldCount(id, movements));
+  };
+
+  const { nextReceiptId, addSale } = useSales();
+  const { settings } = useSettings();
+
+  const [priceLevel, setPriceLevelState] =
+    useState<PriceLevel>("retail");
+
+  // Customer price levels fall back to the retail price when a level isn't set.
+  const pricedAt = (
+    product: Product,
+    level: PriceLevel
+  ): Product => {
+    const base = products.find(
+      (p) => p.id === product.id
+    ) as InventoryProduct | undefined;
+
+    if (!base) return product;
+
+    // Levels 1–4 raise every price (packages too) by the level's percentage.
+    const markup = levelMarkup[level];
+    if (markup > 0) {
+      return { ...base, price: Math.round((base.price * (100 + markup)) / 100) };
+    }
+
+    if (base.type === "package" || level !== "wholesale") return base;
+
+    return base.wholesalePrice && base.wholesalePrice > 0
+      ? { ...base, price: base.wholesalePrice }
+      : base;
+  };
+
+  const saleProducts = products
+    .filter(
+      (p) => p.type !== "package" || isPackageOpen(p.id)
+    )
+    .map((p) => pricedAt(p, priceLevel));
 
   const [cart, setCart] =
     useState<CartItem[]>([]);
@@ -93,6 +145,15 @@ export default function usePOS() {
 
     if (!validItems) return false;
 
+    const packagesOk = items.every(
+      ({ product, quantity }) =>
+        product.type !== "package" ||
+        (isPackageOpen(product.id) &&
+          quantity <= packageRemaining(product.id))
+    );
+
+    if (!packagesOk) return false;
+
     const required =
       getRequiredStock(items);
 
@@ -128,9 +189,20 @@ export default function usePOS() {
 
     if (currentProduct.type === "package") {
 
-      if (!currentProduct.items?.length) {
+      if (
+        !currentProduct.items?.length ||
+        !isPackageOpen(currentProduct.id)
+      ) {
         return 0;
       }
+
+      const inCart =
+        cart.find(
+          (item) => item.product.id === currentProduct.id
+        )?.quantity ?? 0;
+
+      const limitLeft =
+        packageRemaining(currentProduct.id) - inCart;
 
       const components: Record<number, number> = {};
 
@@ -151,6 +223,7 @@ export default function usePOS() {
       return Math.max(
         0,
         Math.min(
+          limitLeft,
           ...Object.entries(components).map(
             ([id, quantity]) => {
               const component = products.find(
@@ -217,7 +290,7 @@ export default function usePOS() {
       : [
           ...cart,
           {
-            product: currentProduct,
+            product: pricedAt(currentProduct, priceLevel),
             quantity: 1,
           },
         ];
@@ -341,8 +414,10 @@ export default function usePOS() {
   const taxableAmount =
     subtotal - safeDiscount;
 
+  const vatRate = settings.vatRate;
+
   const vat = Math.round(
-    taxableAmount * VAT_RATE
+    (taxableAmount * vatRate) / 100
   );
 
   const total =
@@ -358,16 +433,57 @@ export default function usePOS() {
   // CHECKOUT
   // ============================
 
+  const monthlyError = (
+    customerId: string
+  ): string | null => {
+    for (const { product, quantity } of cart) {
+      const pkg = products.find((p) => p.id === product.id);
+      if (pkg?.packageType !== "monthly") continue;
+
+      if (customerId === "walkin") {
+        return `Package ລາຍເດືອນ "${pkg.name}" ຕ້ອງເລືອກລູກຄ້າ`;
+      }
+
+      const since =
+        Date.now() - (pkg.cycleDays ?? 30) * 86_400_000;
+
+      const used = movements
+        .filter(
+          (m) =>
+            m.type === "sale" &&
+            m.productId === pkg.id &&
+            m.customerId === customerId &&
+            new Date(m.date).getTime() >= since
+        )
+        .reduce((sum, m) => sum + Math.abs(m.quantity), 0);
+
+      const allowed = pkg.usesPerCycle ?? 1;
+
+      if (used + quantity > allowed) {
+        return `"${pkg.name}" ໃຊ້ໄດ້ ${allowed} ຄັ້ງ / ${pkg.cycleDays ?? 30} ວັນ (ໃຊ້ໄປແລ້ວ ${used})`;
+      }
+    }
+
+    return null;
+  };
+
   const checkout = (
-    payment: PaymentInput
-  ): boolean => {
+    payment: PaymentInput,
+    cashier = ""
+  ): true | string => {
 
     if (!cart.length) {
-      return false;
+      return "ບໍ່ມີສິນຄ້າໃນກະຕ່າ";
     }
 
     if (!isStockValid(cart)) {
-      return false;
+      return "ສິນຄ້າໃນສາງ ຫຼື ຈຳນວນ Package ບໍ່ພຽງພໍ";
+    }
+
+    const packageError = monthlyError(payment.customerId);
+
+    if (packageError) {
+      return packageError;
     }
 
     const result = calculatePayment(
@@ -376,7 +492,7 @@ export default function usePOS() {
     );
 
     if (!result.valid) {
-      return false;
+      return "ກະລຸນາກວດສອບຂໍ້ມູນການຊຳລະ";
     }
 
     const isDebt =
@@ -399,10 +515,7 @@ export default function usePOS() {
 
     const newReceipt: Receipt = {
 
-      id: `INV-${crypto
-        .randomUUID()
-        .slice(0, 8)
-        .toUpperCase()}`,
+      id: nextReceiptId(),
 
       date: new Date().toISOString(),
 
@@ -431,6 +544,7 @@ export default function usePOS() {
 
       subtotal,
       discount: safeDiscount,
+      vatRate,
       vat,
       total,
 
@@ -485,6 +599,10 @@ export default function usePOS() {
       proofName: usesTransfer
         ? payment.proofName
         : undefined,
+
+      proofImage: usesTransfer
+        ? payment.proofImage
+        : undefined,
     };
 
     // ==========================
@@ -494,24 +612,37 @@ export default function usePOS() {
     const required =
       getRequiredStock(cart);
 
-    setProducts((prev) =>
-      prev.map((product) =>
-        product.type === "product"
-          ? {
-              ...product,
+    const packageLines = cart
+      .filter((item) => item.product.type === "package")
+      .map((item) => ({
+        productId: item.product.id,
+        quantity: item.quantity,
+        unitPrice: item.product.price,
+      }));
 
-              stock:
-                product.stock -
-                (required[product.id] || 0),
-            }
-          : product
-      )
+    recordSale(
+      newReceipt.id,
+      [
+        ...Object.entries(required).map(
+          ([id, quantity]) => ({
+            productId: Number(id),
+            quantity,
+            unitPrice:
+              products.find(
+                (p) => p.id === Number(id)
+              )?.price ?? 0,
+          })
+        ),
+        ...packageLines,
+      ],
+      payment.customerId
     );
 
     // ==========================
     // SAVE RECEIPT
     // ==========================
 
+    addSale(newReceipt, cashier);
     setReceipt(newReceipt);
 
     clearCart();
@@ -523,8 +654,20 @@ export default function usePOS() {
   // RETURN
   // ============================
 
+  const setPriceLevel = (level: PriceLevel) => {
+    setPriceLevelState(level);
+    setCart((prev) =>
+      prev.map((item) => ({
+        ...item,
+        product: pricedAt(item.product, level),
+      }))
+    );
+  };
+
   return {
-    products,
+    products: saleProducts,
+    priceLevel,
+    setPriceLevel,
     cart,
 
     discount,
@@ -533,6 +676,7 @@ export default function usePOS() {
 
     subtotal,
     taxableAmount,
+    vatRate,
     vat,
     total,
     itemCount,

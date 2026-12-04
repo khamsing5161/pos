@@ -1,6 +1,20 @@
-import { Search, Barcode } from "lucide-react";
+import { Search, Barcode, Plus } from "lucide-react";
+
+import type { PriceLevel } from "../../customers/types";
+
+const priceTabs: { value: PriceLevel; label: string }[] = [
+  { value: "retail", label: "ຂາຍຍ່ອຍ" },
+  { value: "wholesale", label: "ຂາຍສົ່ງ" },
+  { value: "level1", label: "ລະດັບ 1" },
+  { value: "level2", label: "ລະດັບ 2" },
+  { value: "level3", label: "ລະດັບ 3" },
+  { value: "level4", label: "ລະດັບ 4" },
+];
 
 interface Props {
+  priceLevel: PriceLevel;
+  onPriceLevel: (value: PriceLevel) => void;
+  onAddProduct: () => void;
   search: string;
   setSearch: (value: string) => void;
   category: string;
@@ -34,6 +48,9 @@ export default function ProductFilter({
   setModel,
   models,
   onScan,
+  priceLevel,
+  onPriceLevel,
+  onAddProduct,
 }: Props) {
   return (
     <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
@@ -51,8 +68,8 @@ export default function ProductFilter({
             onKeyDown={(e) => {
               if (e.key === "Enter") onScan();
             }}
-            placeholder="ຄົ້ນຫາຊື່, SKU, OEM, Barcode..."
-            className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-3 text-sm outline-none focus:border-accent"
+            placeholder="ຄົ້ນຫາ ຊື່, SKU, PartsNumber ຫຼື ສະແກນ Barcode..."
+            className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-3 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-orange-100"
           />
         </div>
 
@@ -63,6 +80,29 @@ export default function ProductFilter({
         >
           <Barcode size={23} />
         </button>
+
+        <button
+          type="button"
+          onClick={onAddProduct}
+          className="flex shrink-0 items-center gap-1.5 rounded-xl border border-dashed border-orange-300 px-4 py-3 text-sm font-medium text-accent hover:bg-orange-50"
+        >
+          <Plus size={16} /> ເພີ່ມໃໝ່
+        </button>
+      </div>
+
+      <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+        {priceTabs.map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            onClick={() => onPriceLevel(tab.value)}
+            className={`rounded-lg px-4 py-1.5 text-xs font-medium transition-colors ${
+              priceLevel === tab.value ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       <div className="grid grid-cols-2 gap-3">

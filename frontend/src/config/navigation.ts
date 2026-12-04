@@ -1,9 +1,12 @@
 import {
   LayoutDashboard,
   ShoppingCart,
+  History,
   Warehouse,
   Package,
+  Barcode,
   ShoppingBag,
+  Users,
   Truck,
   ChartNoAxesColumn,
   Settings,
@@ -11,7 +14,7 @@ import {
 
 export const navigation = [
   {
-    title: "OVERVIEW",
+    title: "ພາບລວມ",
     items: [
       {
         label: "ໜ້າຫຼັກ",
@@ -21,12 +24,17 @@ export const navigation = [
     ],
   },
   {
-    title: "MANAGEMENT",
+    title: "ການຈັດການ",
     items: [
       {
         label: "ຂາຍອາໄຫຼ່",
         path: "/pos",
         icon: ShoppingCart,
+      },
+      {
+        label: "ປະຫວັດຂາຍອາໄຫຼ່",
+        path: "/sales",
+        icon: History,
       },
       {
         label: "ສາງສິນຄ້າ",
@@ -39,9 +47,19 @@ export const navigation = [
         icon: Package,
       },
       {
-        label: "ຈັດຊື້ສິນຄ້າ",
+        label: "ຈັດການບາໂຄ້ດ",
+        path: "/barcode",
+        icon: Barcode,
+      },
+      {
+        label: "ເພີ່ມສະຕ໊ອກສິນຄ້າ",
         path: "/purchase",
         icon: ShoppingBag,
+      },
+      {
+        label: "ລູກຄ້າ",
+        path: "/customers",
+        icon: Users,
       },
       {
         label: "ຜູ້ສະໜອງ",
@@ -51,7 +69,7 @@ export const navigation = [
     ],
   },
   {
-    title: "SYSTEM",
+    title: "ລະບົບ",
     items: [
       {
         label: "ລາຍງານ",
