@@ -28,6 +28,8 @@ import type {
 } from "../types/pos.types";
 
 import useCustomers from "../../customers/useCustomers";
+import { readImage } from "../../../utils/image";
+import useSettings from "../../settings/useSettings";
 
 // ==============================
 // PROPS
@@ -186,6 +188,7 @@ export default function PaymentModal({
 }: Props) {
 
   const { customers, nameOf } = useCustomers();
+  const { settings } = useSettings();
 
   // ============================
   // STATE
@@ -220,6 +223,9 @@ export default function PaymentModal({
 
   const [proof, setProof] =
     useState<File | null>(null);
+
+  const [proofImage, setProofImage] =
+    useState("");
 
   const [error, setError] =
     useState("");
@@ -277,6 +283,10 @@ export default function PaymentModal({
 
     proofName: usesTransfer
       ? proof?.name
+      : undefined,
+
+    proofImage: usesTransfer && proofImage
+      ? proofImage
       : undefined,
   };
 
@@ -340,6 +350,7 @@ export default function PaymentModal({
       setCurrency("LAK");
       setExchangeRate("1");
       setProof(null);
+      setProofImage("");
     }
   };
 
@@ -372,6 +383,7 @@ export default function PaymentModal({
 
     if (method === "cash") {
       setProof(null);
+      setProofImage("");
     }
   };
 
@@ -410,7 +422,7 @@ export default function PaymentModal({
 
     const nextTotal =
       taxable +
-      Math.round(taxable * 0.1);
+      Math.round((taxable * settings.vatRate) / 100);
 
     if (paymentType === "full") {
       if (paymentMethod === "cash") {
@@ -1076,7 +1088,7 @@ export default function PaymentModal({
             <div className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-3 text-sm text-slate-600">
 
               <span>
-                ອາກອນ (VAT 10%)
+                ອາກອນ (VAT {settings.vatRate}%)
               </span>
 
               <strong>
@@ -1261,10 +1273,18 @@ export default function PaymentModal({
               {proof ? (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-50 p-3">
 
-                  <ImagePlus
-                    size={18}
-                    className="shrink-0 text-green-600"
-                  />
+                  {proofImage ? (
+                    <img
+                      src={proofImage}
+                      alt="Transfer slip"
+                      className="h-12 w-12 shrink-0 rounded-lg object-cover"
+                    />
+                  ) : (
+                    <ImagePlus
+                      size={18}
+                      className="shrink-0 text-green-600"
+                    />
+                  )}
 
                   <span className="min-w-0 flex-1 truncate text-xs">
                     {proof.name}
@@ -1273,7 +1293,10 @@ export default function PaymentModal({
                   <button
                     type="button"
                     aria-label="Remove proof"
-                    onClick={() => setProof(null)}
+                    onClick={() => {
+                      setProof(null);
+                      setProofImage("");
+                    }}
                   >
                     <X
                       size={16}
@@ -1304,9 +1327,11 @@ export default function PaymentModal({
                     accept="image/*"
                     disabled={!usesTransfer}
                     className="hidden"
-                    onChange={(e) => {
+                    onChange={async (e) => {
                       const file =
                         e.target.files?.[0];
+
+                      e.target.value = "";
 
                       if (!file) return;
 
@@ -1330,6 +1355,12 @@ export default function PaymentModal({
 
                       setProof(file);
                       setError("");
+
+                      try {
+                        setProofImage(await readImage(file, 1000));
+                      } catch {
+                        setProofImage("");
+                      }
                     }}
                   />
 
@@ -1343,7 +1374,7 @@ export default function PaymentModal({
             <div className="rounded-2xl bg-orange-50 px-4 py-5 text-center">
 
               <p className="text-xs text-slate-500">
-                {result.change > 0
+                {result.balance === 0
                   ? "ເງິນທອນ"
                   : "ຍອດຄ້າງຊຳລະ"}
               </p>
@@ -1352,14 +1383,14 @@ export default function PaymentModal({
                 className={`
                   mt-2 text-2xl font-bold
                   ${
-                    result.change > 0
+                    result.balance === 0
                       ? "text-green-600"
                       : "text-red-600"
                   }
                 `}
               >
                 {formatMoney(
-                  result.change > 0
+                  result.balance === 0
                     ? result.change
                     : result.balance
                 )}
@@ -1368,6 +1399,8 @@ export default function PaymentModal({
               {result.balance === 0 && (
                 <p className="mt-2 text-xs text-slate-400">
                   ຮັບຄົບແລ້ວ
+                  {result.roundedOff > 0 &&
+                    ` · ປັດເສດ ${formatMoney(result.roundedOff)} ອອກ`}
                 </p>
               )}
 

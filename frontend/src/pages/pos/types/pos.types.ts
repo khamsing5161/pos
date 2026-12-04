@@ -67,6 +67,8 @@ export interface PaymentInput {
 
   dueDate?: string | undefined;
   proofName?: string | undefined;
+  /** Transfer slip photo (resized data URL). */
+  proofImage?: string | undefined;
 }
 
 // ==============================
@@ -83,6 +85,8 @@ export interface Receipt {
 
   subtotal: number;
   discount: number;
+  /** VAT percent at the time of sale (older bills: 10). */
+  vatRate?: number;
   vat: number;
   total: number;
 
@@ -103,6 +107,7 @@ export interface Receipt {
 
   dueDate?: string | undefined;
   proofName?: string | undefined;
+  proofImage?: string | undefined;
 }
 
 // ==============================
@@ -155,6 +160,9 @@ export function isValidDueDate(
 // ==============================
 // CALCULATE PAYMENT
 // ==============================
+
+/** Smallest note given back as change (LAK). */
+export const CHANGE_STEP = 1000;
 
 export function calculatePayment(
   total: number,
@@ -213,10 +221,16 @@ export function calculatePayment(
   const received =
     cashLAK + transferLAK;
 
-  const change = Math.max(
+  // Change is given in whole ₭1,000 notes: anything below that is rounded off (the shop keeps it).
+  const exactChange = Math.max(
     0,
     received - total
   );
+
+  const change =
+    Math.floor(exactChange / CHANGE_STEP) * CHANGE_STEP;
+
+  const roundedOff = exactChange - change;
 
   const balance = Math.max(
     0,
@@ -291,6 +305,7 @@ export function calculatePayment(
     transferLAK,
     received,
     change,
+    roundedOff,
     balance,
     paymentStatus,
     valid,

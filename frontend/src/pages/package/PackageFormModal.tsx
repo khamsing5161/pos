@@ -4,7 +4,9 @@ import { ChevronDown, Search, Trash2, WandSparkles, X } from "lucide-react";
 import useInventory from "../inventory/hooks/useInventory";
 import type { InventoryProduct, PackageType } from "../inventory/types/inventory.types";
 import { getLocalDate } from "../pos/types/pos.types";
-import { generateBarcode, packagePricing, packageTypes } from "./utils";
+import { packagePricing, packageTypes } from "./utils";
+import BarcodeSvg from "../barcode/BarcodeSvg";
+import useBarcodeRoll from "../barcode/useBarcodeRoll";
 
 interface Props {
   pkg?: InventoryProduct;
@@ -138,6 +140,7 @@ export default function PackageFormModal({ pkg, onClose }: Props) {
   const [cycleDays, setCycleDays] = useState(String(pkg?.cycleDays ?? 30));
   const [usageLimit, setUsageLimit] = useState(pkg?.usageLimit ? String(pkg.usageLimit) : "");
   const [error, setError] = useState("");
+  const roll = useBarcodeRoll(setBarcode);
 
   const items = [
     ...main.map((i) => ({ ...i, free: false })),
@@ -192,15 +195,34 @@ export default function PackageFormModal({ pkg, onClose }: Props) {
           <div>
             <label className={label}>ບາໂຄ້ດ</label>
             <div className="flex gap-2">
-              <input className={input} value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="8850000123456" />
+              <input
+                ref={roll.flashRef}
+                className={`${input} font-mono ${roll.rolling ? "text-accent!" : ""}`}
+                readOnly={roll.rolling}
+                value={barcode}
+                onChange={(e) => setBarcode(e.target.value)}
+                placeholder="8850000123456"
+              />
               <button
                 type="button"
-                onClick={() => setBarcode(generateBarcode())}
+                onClick={roll.generate}
+                disabled={roll.rolling}
                 className="flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-medium text-accent hover:bg-orange-50"
               >
-                <WandSparkles size={14} /> ສ້າງອັດຕະໂນມັດ
+                <WandSparkles size={14} className={roll.rolling ? "animate-spin" : ""} /> ສ້າງອັດຕະໂນມັດ
               </button>
             </div>
+            {barcode.trim() && (
+              <div className="mt-2 flex h-[62px] items-center justify-center rounded-xl border border-slate-100 bg-slate-50/60 px-3">
+                <BarcodeSvg
+                  value={barcode.trim()}
+                  height={36}
+                  showText
+                  className={`transition duration-200 ${roll.rolling ? "opacity-30 blur-[1px]" : ""}`}
+                  animateKey={roll.doneKey}
+                />
+              </div>
+            )}
           </div>
 
           <div>

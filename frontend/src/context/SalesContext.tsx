@@ -2,7 +2,7 @@ import { createContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { PaymentMethod, Receipt } from "../pages/pos/types/pos.types";
-import type { Sale } from "../pages/sales/types";
+import type { PaymentEntry, Sale } from "../pages/sales/types";
 
 const SALES_KEY = "flowpos-sales-v1";
 
@@ -12,7 +12,8 @@ export interface SalesStore {
   /** Next bill number for the given date, e.g. RV-2612-0012. */
   nextReceiptId: (date?: Date) => string;
   addSale: (receipt: Receipt, cashier: string) => void;
-  recordPayment: (id: string, amount: number, method: PaymentMethod, note?: string) => string | null;
+  /** Records a later payment (debt collection); returns an error message or null. */
+  recordPayment: (id: string, entry: PaymentEntry) => string | null;
 }
 
 export const SalesContext = createContext<SalesStore | null>(null);
@@ -53,29 +54,65 @@ export default function SalesProvider({ children }: { children: ReactNode }) {
       // Product photos are dropped from the stored copy to keep browser storage small.
       items: receipt.items.map((i) => ({ ...i, product: { ...i.product, image: undefined } as typeof i.product })),
       cashier,
-      payments:
-        paid > 0 ? [{ id: crypto.randomUUID(), date: receipt.date, amount: paid, method: receipt.paymentMethod }] : [],
+      // The checkout row is always kept so the bill's history starts with the sale itself.
+      payments: [
+        {
+          id: crypto.randomUUID(),
+          date: receipt.date,
+          amount: paid,
+          method: receipt.paymentMethod,
+          cash: Math.max(0, receipt.cashLAK - receipt.change),
+          transfer: receipt.transferAmount,
+          currency: receipt.currency,
+          cashForeign: receipt.currency !== "LAK" ? receipt.cashAmount : undefined,
+          due: receipt.total,
+          slip: receipt.proofImage,
+          atSale: true,
+        },
+      ],
     };
     setSales((prev) => [sale, ...prev]);
   };
 
-  const recordPayment = (id: string, amount: number, method: PaymentMethod, note?: string) => {
+  const recordPayment = (id: string, entry: PaymentEntry) => {
     const sale = findSale(id);
     if (!sale) return "ບໍ່ພົບບິນ";
-    if (!Number.isFinite(amount) || amount <= 0) return "ກະລຸນາປ້ອນຈຳນວນເງິນ";
+
+    const cash = Math.round(Number(entry.cash) || 0);
+    const transfer = Math.round(Number(entry.transfer) || 0);
+    const amount = cash + transfer;
+
+    if (cash < 0 || transfer < 0) return "ຈຳນວນເງິນບໍ່ຖືກຕ້ອງ";
+    if (amount <= 0) return "ກະລຸນາປ້ອນຈຳນວນເງິນ";
     if (amount > sale.balance) return `ຈຳນວນເງິນເກີນຍອດຄ້າງ (${sale.balance.toLocaleString("en-US")})`;
 
-    const amt = Math.round(amount);
+    const method: PaymentMethod = cash > 0 && transfer > 0 ? "mixed" : transfer > 0 ? "transfer" : "cash";
+
     setSales((prev) =>
       prev.map((s) => {
         if (s.id !== id) return s;
-        const balance = s.balance - amt;
+        const balance = s.balance - amount;
         return {
           ...s,
-          received: s.received + amt,
+          received: s.received + amount,
           balance,
           paymentStatus: balance === 0 ? "paid" : "partial",
-          payments: [...s.payments, { id: crypto.randomUUID(), date: new Date().toISOString(), amount: amt, method, note }],
+          dueDate: balance > 0 && entry.dueDate ? entry.dueDate : s.dueDate,
+          payments: [
+            ...s.payments,
+            {
+              id: crypto.randomUUID(),
+              date: new Date().toISOString(),
+              amount,
+              method,
+              cash,
+              transfer,
+              currency: "LAK",
+              due: s.balance,
+              slip: entry.slip,
+              note: entry.note,
+            },
+          ],
         };
       })
     );

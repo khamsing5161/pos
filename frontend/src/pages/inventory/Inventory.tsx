@@ -73,6 +73,8 @@ export default function Inventory() {
   const [selected, setSelected] = useState<number[]>([]);
   const [editing, setEditing] = useState<InventoryProduct | null | undefined>(undefined);
   const [notice, setNotice] = useState("");
+  // Stays until closed: a blocked delete must be noticed.
+  const [deleteError, setDeleteError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const stockProducts = useMemo(() => products.filter((p) => p.type === "product"), [products]);
@@ -109,7 +111,8 @@ export default function Inventory() {
   const remove = (p: InventoryProduct) => {
     if (!window.confirm(`ລົບສິນຄ້າ "${p.name}" ແທ້ບໍ?`)) return;
     const error = deleteProduct(p.id);
-    if (error) return flash(error);
+    setDeleteError(error ?? "");
+    if (error) return;
     setSelected((s) => s.filter((x) => x !== p.id));
   };
 
@@ -339,6 +342,18 @@ export default function Inventory() {
         </p>
       )}
 
+      {deleteError && (
+        <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+          <span className="flex items-start gap-2">
+            <Trash2 size={16} className="mt-0.5 shrink-0" />
+            {deleteError}
+          </span>
+          <button type="button" onClick={() => setDeleteError("")} aria-label="Close message" className="shrink-0 text-red-400 hover:text-red-600">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="max-h-[calc(100vh-280px)] overflow-auto">
           <table className="w-full min-w-[1400px]">
@@ -379,7 +394,11 @@ export default function Inventory() {
 
             <tbody>
               {rows.map((p) => (
-                <tr key={p.id} className="border-t border-slate-100 hover:bg-orange-50/30">
+                <tr
+                  key={p.id}
+                  onClick={editMode ? undefined : rowClick(() => navigate(`/inventory/${p.id}`))}
+                  className={`border-t border-slate-100 ${editMode ? "hover:bg-orange-50/30" : clickableRow}`}
+                >
                   <td className="px-3 py-2">
                     {!editMode && (
                       <input

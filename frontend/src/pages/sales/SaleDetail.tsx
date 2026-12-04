@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { ReactNode } from "react";
-import { ArrowLeft, CreditCard, Hash, ListOrdered, Printer, UserRound, Wallet } from "lucide-react";
+import { ArrowLeft, CreditCard, Hash, ListOrdered, Printer, UserRound } from "lucide-react";
 
 import ReceiptModal from "../pos/components/ReceiptModal";
 import type { PaymentMethod } from "../pos/types/pos.types";
@@ -9,6 +9,7 @@ import useCustomers from "../customers/useCustomers";
 import useInventory from "../inventory/hooks/useInventory";
 import { categoryLabel } from "../inventory/utils";
 import useSales from "./useSales";
+import PaymentsTab from "./PaymentsTab";
 import { clickableRow, rowClick } from "../../utils/rowClick";
 
 const money = (n: number) => `₭${Math.round(n).toLocaleString("en-US")}`;
@@ -38,16 +39,12 @@ function InfoRow({ label, value }: { label: string; value: ReactNode }) {
 export default function SaleDetail() {
   const navigate = useNavigate();
   const { id } = useParams();
-  const { findSale, recordPayment } = useSales();
-  const { nameOf } = useCustomers();
+  const { findSale } = useSales();
+  const { nameOf, findCustomer } = useCustomers();
   const { products } = useInventory();
 
   const [tab, setTab] = useState<"items" | "payments">("items");
   const [printing, setPrinting] = useState(false);
-  const [amount, setAmount] = useState("");
-  const [method, setMethod] = useState<PaymentMethod>("cash");
-  const [note, setNote] = useState("");
-  const [error, setError] = useState("");
 
   const sale = findSale(id ?? "");
 
@@ -63,15 +60,8 @@ export default function SaleDetail() {
   }
 
   const customer = nameOf(sale.customerId);
+  const customerInfo = findCustomer(sale.customerId);
   const paid = Math.min(sale.total, sale.received);
-
-  const pay = () => {
-    const result = recordPayment(sale.id, Number(amount), method, note.trim() || undefined);
-    if (result) return setError(result);
-    setAmount("");
-    setNote("");
-    setError("");
-  };
 
   return (
     <div className="min-w-0 space-y-5">
@@ -84,11 +74,25 @@ export default function SaleDetail() {
       </nav>
 
       <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:flex-row md:items-center">
-        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-orange-50 text-lg font-bold text-accent">
-          {[...customer][0]}
-        </div>
+        {customerInfo?.photo ? (
+          <img src={customerInfo.photo} alt={customer} className="h-14 w-14 shrink-0 rounded-2xl object-cover ring-1 ring-slate-200" />
+        ) : (
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-orange-50 text-lg font-bold text-accent">
+            {[...customer][0]}
+          </div>
+        )}
         <div className="min-w-0">
-          <h1 className="text-base font-bold text-slate-900">{customer}</h1>
+          {customerInfo ? (
+            <button
+              type="button"
+              onClick={() => navigate(`/customers/${customerInfo.id}`)}
+              className="text-left text-base font-bold text-slate-900 hover:text-accent"
+            >
+              {customer}
+            </button>
+          ) : (
+            <h1 className="text-base font-bold text-slate-900">{customer}</h1>
+          )}
           <p className="text-sm text-accent">{sale.id}</p>
         </div>
         <div className="flex items-center gap-5 md:ml-auto">
@@ -117,8 +121,9 @@ export default function SaleDetail() {
         </div>
       </section>
 
-      <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
-        <div className="space-y-5">
+      {/* The payment table is wide, so that tab takes the full width and the info cards move below it. */}
+      <div className={`grid gap-5 ${tab === "payments" ? "" : "lg:grid-cols-[320px_1fr]"}`}>
+        <div className={tab === "payments" ? "order-last grid gap-5 md:grid-cols-2" : "space-y-5"}>
           <section className="rounded-2xl border border-slate-200 bg-white p-5">
             <h2 className="mb-3 text-sm font-bold text-slate-800">ຂໍ້ມູນການຂາຍ</h2>
             <div className="flex items-center gap-3">
@@ -215,7 +220,7 @@ export default function SaleDetail() {
                   </div>
                 )}
                 <div className="flex justify-between text-slate-500">
-                  <span>ອາກອນ 10%</span>
+                  <span>ອາກອນ {sale.vatRate ?? 10}%</span>
                   <span className="text-slate-800">{money(sale.vat)}</span>
                 </div>
                 <div className="flex justify-between border-t border-slate-100 pt-2 font-bold">
@@ -240,91 +245,7 @@ export default function SaleDetail() {
             </div>
           )}
 
-          {tab === "payments" && (
-            <div className="space-y-5 p-5">
-              {sale.payments.length ? (
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-100 text-left text-xs text-slate-500">
-                      <th className="py-2 font-medium">ວັນທີ</th>
-                      <th className="py-2 font-medium">ວິທີຊຳລະ</th>
-                      <th className="py-2 font-medium">ໝາຍເຫດ</th>
-                      <th className="py-2 text-right font-medium">ຈຳນວນເງິນ</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sale.payments.map((p) => (
-                      <tr key={p.id} className="border-b border-slate-50">
-                        <td className="py-2.5 text-slate-700">
-                          {day(p.date)} <span className="text-xs text-slate-400">{time(p.date)}</span>
-                        </td>
-                        <td className="py-2.5 text-slate-700">{methodLabels[p.method]}</td>
-                        <td className="py-2.5 text-slate-400">{p.note || "—"}</td>
-                        <td className="py-2.5 text-right font-semibold text-emerald-600">{money(p.amount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <p className="py-8 text-center text-sm text-slate-400">ຍັງບໍ່ມີການຊຳລະ</p>
-              )}
-
-              {sale.balance > 0 && (
-                <div className="space-y-3 rounded-xl border border-slate-200 bg-orange-50/40 p-4">
-                  <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
-                    <Wallet size={15} className="text-accent" /> ຮັບຊຳລະ
-                    <span className="ml-auto text-xs font-normal text-slate-500">
-                      ຍອດຄ້າງ <strong className="text-red-600">{money(sale.balance)}</strong>
-                    </span>
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <input
-                      type="number"
-                      min="1"
-                      max={sale.balance}
-                      value={amount}
-                      onChange={(e) => {
-                        setAmount(e.target.value);
-                        setError("");
-                      }}
-                      placeholder="ຈຳນວນເງິນ"
-                      className="w-40 rounded-xl border border-slate-200 bg-white px-3 py-2 text-right text-sm outline-none focus:border-accent"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setAmount(String(sale.balance))}
-                      className="rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-600 hover:border-orange-300"
-                    >
-                      ທັງໝົດ
-                    </button>
-                    <select
-                      aria-label="Payment method"
-                      value={method}
-                      onChange={(e) => setMethod(e.target.value as PaymentMethod)}
-                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none"
-                    >
-                      <option value="cash">ເງິນສົດ</option>
-                      <option value="transfer">ເງິນໂອນ</option>
-                    </select>
-                    <input
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      placeholder="ໝາຍເຫດ"
-                      className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-accent"
-                    />
-                    <button
-                      type="button"
-                      onClick={pay}
-                      className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover"
-                    >
-                      ບັນທຶກ
-                    </button>
-                  </div>
-                  {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
-                </div>
-              )}
-            </div>
-          )}
+          {tab === "payments" && <PaymentsTab sale={sale} />}
         </section>
       </div>
 

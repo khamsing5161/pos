@@ -3,7 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { Download, Eye, Pencil, Phone, Plus, Search, Trash2, Upload } from "lucide-react";
 
 import { downloadCsv, parseCsv } from "../../utils/csv";
-import { clickableRow, rowClick } from "../../utils/rowClick";import CustomerFormModal from "./CustomerFormModal";
+import { clickableRow, rowClick } from "../../utils/rowClick";
+import CustomerFormModal from "./CustomerFormModal";
 import useCustomers from "./useCustomers";
 import { genderLabels, initials, priceLevels } from "./options";
 import type { Customer, CustomerInput, CustomerType, Gender, PriceLevel } from "./types";
@@ -172,7 +173,11 @@ export default function Customers() {
             </thead>
             <tbody>
               {rows.map((c) => (
-                <tr key={c.id} className="border-t border-slate-100 hover:bg-orange-50/30">
+                <tr
+                  key={c.id}
+                  onClick={rowClick(() => navigate(`/customers/${c.id}`))}
+                  className={`border-t border-slate-100 ${clickableRow}`}
+                >
                   <td className={td}>
                     <button type="button" onClick={() => navigate(`/customers/${c.id}`)} className="font-mono font-medium text-accent hover:underline">
                       {c.code}

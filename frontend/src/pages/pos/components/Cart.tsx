@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   UserRound,
@@ -7,7 +7,6 @@ import {
   Plus,
   Minus,
   Trash2,
-  ShoppingCart,
   ChevronDown,
   ChevronRight,
   Search,
@@ -18,9 +17,11 @@ import {
 import type { CartItem } from "../types/pos.types";
 import useCustomers from "../../customers/useCustomers";
 import useInventory from "../../inventory/hooks/useInventory";
+import useSettings from "../../settings/useSettings";
 import CustomerFormModal from "../../customers/CustomerFormModal";
 import { genderLabels, initials } from "../../customers/options";
 import { WALK_IN, WALK_IN_NAME } from "../../../context/CustomerContext";
+import CartCar, { type CarMode } from "./CartCar";
 
 // =====================================
 // PROPS
@@ -45,6 +46,9 @@ interface Props {
   getAvailableStock: (
     product: CartItem["product"]
   ) => number;
+
+  /** While true (receipt on screen) the car waits off-screen and drives in afterwards. */
+  holdCar?: boolean;
 }
 
 // =====================================
@@ -106,6 +110,7 @@ export default function Cart({
   onClear,
   onPayment,
   getAvailableStock,
+  holdCar = false,
 }: Props) {
   const [showCustomers, setShowCustomers] =
     useState(false);
@@ -115,6 +120,7 @@ export default function Cart({
 
   const { customers: saved } = useCustomers();
   const { products } = useInventory();
+  const { settings } = useSettings();
 
   const customers = [
     { id: WALK_IN, name: WALK_IN_NAME, phone: "" },
@@ -131,6 +137,31 @@ export default function Cart({
 
   const [addingCustomer, setAddingCustomer] =
     useState(false);
+
+  // Empty-cart car: drives off when the first item goes in,
+  // drives back in when the cart is emptied (sale paid or cleared).
+  // "away" = cart emptied while the receipt is open; the car waits to drive in.
+  const [carMode, setCarMode] = useState<CarMode | "away" | null>(
+    cart.length ? null : "idle"
+  );
+  const prevCount = useRef(cart.length);
+
+  useEffect(() => {
+    const prev = prevCount.current;
+    prevCount.current = cart.length;
+    if (prev === 0 && cart.length > 0) setCarMode("leaving");
+    else if (prev > 0 && cart.length === 0) setCarMode(holdCar ? "away" : "arriving");
+  }, [cart.length, holdCar]);
+
+  useEffect(() => {
+    if (!holdCar && carMode === "away") setCarMode("arriving");
+  }, [holdCar, carMode]);
+
+  useEffect(() => {
+    if (carMode !== "leaving") return;
+    const timer = setTimeout(() => setCarMode(null), 450);
+    return () => clearTimeout(timer);
+  }, [carMode]);
 
   const customerQuery = customerSearch.trim().toLowerCase();
   const compact = (s: string) => s.replace(/[\s-]/g, "").toLowerCase();
@@ -476,12 +507,20 @@ export default function Cart({
 
       <div
         className="
+          relative
           min-h-[250px] flex-1
-          overflow-y-auto
+          overflow-y-auto overflow-x-hidden
           px-4 py-3
           xl:min-h-0
         "
       >
+        {/* The car drives off over the first items, then fades away */}
+        {cart.length > 0 && carMode === "leaving" && (
+          <div className="car-overlay pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-white">
+            <CartCar mode="leaving" />
+          </div>
+        )}
+
         {/* Empty Cart */}
 
         {cart.length === 0 ? (
@@ -489,23 +528,12 @@ export default function Cart({
             className="
               flex min-h-[240px] h-full
               flex-col items-center
-              justify-center text-slate-400
+              justify-center
             "
           >
-            <div className="rounded-full bg-slate-50 p-6">
-              <ShoppingCart
-                size={44}
-                strokeWidth={1.2}
-              />
+            <div className={carMode === "away" ? "invisible" : ""}>
+              <CartCar mode={carMode === "arriving" ? "arriving" : "idle"} />
             </div>
-
-            <p className="mt-4 text-sm font-medium">
-              ຍັງບໍ່ມີສິນຄ້າ
-            </p>
-
-            <p className="mt-1 text-center text-xs text-slate-400">
-              ເລືອກສິນຄ້າເພື່ອເລີ່ມການຂາຍ
-            </p>
           </div>
         ) : (
           Object.entries(groupedCart).map(
@@ -686,7 +714,7 @@ export default function Cart({
         {/* VAT */}
 
         <div className="flex items-center justify-between gap-2 text-sm text-slate-500">
-          <span>VAT 10%</span>
+          <span>VAT {settings.vatRate}%</span>
 
           <span>
             {formatMoney(vat)}

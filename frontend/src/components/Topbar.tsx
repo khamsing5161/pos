@@ -1,92 +1,69 @@
-import { useLocation } from "react-router-dom";
-
-import {
-  Menu,
-  Bell,
-  CalendarDays,
-  CircleUserRound,
-} from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
+import { CalendarDays, Menu } from "lucide-react";
 
 import { navigation } from "../config/navigation";
+import useSettings from "../pages/settings/useSettings";
+import GlobalSearch from "./GlobalSearch";
+import Notifications from "./Notifications";
 
 interface TopbarProps {
   onMenuClick: () => void;
 }
 
-export default function Topbar({
-  onMenuClick,
-}: TopbarProps) {
-  const location = useLocation();
+const laoMonths = ["ມັງກອນ", "ກຸມພາ", "ມີນາ", "ເມສາ", "ພຶດສະພາ", "ມິຖຸນາ", "ກໍລະກົດ", "ສິງຫາ", "ກັນຍາ", "ຕຸລາ", "ພະຈິກ", "ທັນວາ"];
+const laoDays = ["ອາທິດ", "ຈັນ", "ອັງຄານ", "ພຸດ", "ພະຫັດ", "ສຸກ", "ເສົາ"];
+
+export default function Topbar({ onMenuClick }: TopbarProps) {
+  const { pathname } = useLocation();
+  const { settings } = useSettings();
 
   const currentPage = navigation
     .flatMap((group) => group.items)
-    .find(
-      (item) =>
-        item.path === location.pathname ||
-        (item.path !== "/" &&
-          location.pathname.startsWith(`${item.path}/`))
-    );
+    .find((item) => item.path === pathname || (item.path !== "/" && pathname.startsWith(`${item.path}/`)));
 
-  const today = new Intl.DateTimeFormat("lo-LA", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(new Date());
+  const now = new Date();
+  const today = `${laoDays[now.getDay()]}, ${now.getDate()} ${laoMonths[now.getMonth()]} ${now.getFullYear()}`;
+  const cashier = settings.cashier || "—";
 
   return (
-    <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200 bg-white px-4 md:px-6">
-
+    <header className="sticky top-0 z-30 flex h-20 items-center gap-4 border-b border-slate-200 bg-white px-4 md:px-6">
       {/* Left */}
-      <div className="flex items-center gap-3">
-        <button
-          onClick={onMenuClick}
-          className="rounded-lg p-2 hover:bg-slate-100 lg:hidden"
-          aria-label="Open sidebar"
-        >
+      <div className="flex min-w-0 items-center gap-3">
+        <button onClick={onMenuClick} className="rounded-lg p-2 hover:bg-slate-100 lg:hidden" aria-label="Open sidebar">
           <Menu size={24} />
         </button>
 
-        <div>
-          <h2 className="text-base font-bold md:text-lg">
-            {currentPage?.label || "Auto Parts POS"}
-          </h2>
-
-          <p className="hidden text-xs text-slate-400 sm:block">
-            Auto Parts Management System
-          </p>
+        <div className="min-w-0">
+          <h2 className="truncate text-base font-bold md:text-lg">{currentPage?.label || settings.shop.name}</h2>
+          <p className="hidden truncate text-xs text-slate-400 sm:block">{settings.shop.name}</p>
         </div>
       </div>
 
+      {/* Search */}
+      <div className="hidden flex-1 justify-center md:flex">
+        <GlobalSearch />
+      </div>
+
       {/* Right */}
-      <div className="flex items-center gap-4">
-        <div className="hidden items-center gap-2 text-sm text-slate-500 xl:flex">
+      <div className="ml-auto flex items-center gap-3 md:ml-0">
+        <div className="hidden items-center gap-2 whitespace-nowrap text-sm text-slate-500 xl:flex">
           <CalendarDays size={17} />
           {today}
         </div>
 
-        {/* Notification UI */}
-        <div className="rounded-lg bg-slate-100 p-2 text-slate-500">
-          <Bell size={21} />
-        </div>
+        <Notifications />
 
         <div className="h-8 w-px bg-slate-200" />
 
-        {/* Profile */}
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-white">
-            <CircleUserRound size={23} />
+        <Link to="/settings" title="ຕັ້ງຄ່າພະນັກງານຂາຍ" className="flex items-center gap-3 rounded-xl p-1 pr-2 hover:bg-slate-50">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-sm font-bold text-white">
+            {[...cashier][0]?.toUpperCase()}
           </div>
-
           <div className="hidden md:block">
-            <p className="text-sm font-semibold">
-              Admin
-            </p>
-
-            <p className="text-xs text-slate-400">
-              Administrator
-            </p>
+            <p className="text-sm font-semibold text-slate-900">{cashier}</p>
+            <p className="text-xs text-slate-400">ພະນັກງານຂາຍ</p>
           </div>
-        </div>
+        </Link>
       </div>
     </header>
   );

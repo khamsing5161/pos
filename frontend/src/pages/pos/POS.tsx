@@ -8,6 +8,7 @@ import {
 
 import usePOS from "./hooks/usePOS";
 import useCustomers from "../customers/useCustomers";
+import useSettings from "../settings/useSettings";
 
 import ProductFilter from "./components/ProductFilter";
 import ProductFormModal from "../inventory/components/ProductFormModal";
@@ -18,8 +19,6 @@ import ReceiptModal from "./components/ReceiptModal";
 
 import type { Product } from "./types/pos.types";
 
-// No login system yet, so every sale is recorded under this cashier.
-const CASHIER = "Sing";
 
 export default function POS() {
   const pos = usePOS();
@@ -41,6 +40,8 @@ export default function POS() {
     useState("walkin");
 
   const { findCustomer } = useCustomers();
+  // No login system yet, so every sale is recorded under the cashier set in settings.
+  const { settings } = useSettings();
 
   const customerLevel =
     findCustomer(customerId)?.priceLevel ?? "retail";
@@ -381,6 +382,7 @@ export default function POS() {
             getAvailableStock={
               pos.getAvailableStock
             }
+            holdCar={Boolean(pos.receipt)}
 
             onQuantity={handleQuantity}
 
@@ -409,7 +411,7 @@ export default function POS() {
           total={pos.total}
 
           customerId={customerId}
-          cashierName={CASHIER}
+          cashierName={settings.cashier}
 
           onDiscount={pos.setDiscount}
           onCustomerChange={setCustomerId}
@@ -421,7 +423,7 @@ export default function POS() {
           onConfirm={(payment) => {
 
             const success =
-              pos.checkout(payment, CASHIER);
+              pos.checkout(payment, settings.cashier);
 
             if (success === true) {
               setShowPayment(false);

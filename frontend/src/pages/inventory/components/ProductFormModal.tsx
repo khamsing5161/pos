@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { ImagePlus, Plus, Trash2, X } from "lucide-react";
+import { ImagePlus, Plus, Trash2, WandSparkles, X } from "lucide-react";
 
 import useInventory from "../hooks/useInventory";
 import { readImage } from "../../../utils/image";
+import useBarcodeRoll from "../../barcode/useBarcodeRoll";
 import { levelMarkup } from "../../customers/options";
 import type { InventoryProduct, ProductInput, StockLocation } from "../types/inventory.types";
 import { categoriesOf, categoryLabel, vehicleTypes } from "../utils";
@@ -57,6 +58,7 @@ export default function ProductFormModal({ product, onClose, onSaved }: Props) {
   );
 
   const [error, setError] = useState("");
+  const roll = useBarcodeRoll((barcode) => setForm((f) => ({ ...f, barcode })));
 
   const options = useMemo(
     () => ({
@@ -170,7 +172,25 @@ export default function ProductFormModal({ product, onClose, onSaved }: Props) {
               </div>
               <div>
                 <label className={label}>ບາໂຄດ</label>
-                <input className={input} value={form.barcode} onChange={set("barcode")} placeholder="8850000123456" />
+                <div className="relative">
+                  <input
+                    ref={roll.flashRef}
+                    className={`${input} pr-9 font-mono ${roll.rolling ? "text-accent!" : ""}`}
+                    readOnly={roll.rolling}
+                    value={form.barcode}
+                    onChange={set("barcode")}
+                    placeholder="8850000123456"
+                  />
+                  <button
+                    type="button"
+                    title="ສ້າງບາໂຄດອັດຕະໂນມັດ"
+                    onClick={roll.generate}
+                    disabled={roll.rolling}
+                    className={`absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 hover:bg-orange-50 hover:text-accent ${roll.rolling ? "text-accent" : "text-slate-400"}`}
+                  >
+                    <WandSparkles size={14} className={roll.rolling ? "animate-spin" : ""} />
+                  </button>
+                </div>
               </div>
 
               <div className="sm:col-span-2">

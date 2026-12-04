@@ -9,6 +9,7 @@ import MainLayout from "./layouts/MainLayout";
 
 import Dashboard from "./pages/dashboard/Dashboard";
 import POS from "./pages/pos/POS";
+import SettingsProvider from "./context/SettingsContext";
 import InventoryProvider from "./context/InventoryContext";
 import CustomerProvider from "./context/CustomerContext";
 import SupplierProvider from "./context/SupplierContext";
@@ -30,13 +31,25 @@ import Suppliers from "./pages/suppliers/Suppliers";
 import Reports from "./pages/reports/Reports";
 import Settings from "./pages/settings/Settings";
 
+// After a reload started from settings (restore / delete data), reopen that page instead of home.
+const startPath = (() => {
+  try {
+    const path = sessionStorage.getItem("flowpos-return");
+    sessionStorage.removeItem("flowpos-return");
+    return path?.startsWith("/") ? path : "/";
+  } catch {
+    return "/";
+  }
+})();
+
 export default function App() {
   return (
+    <SettingsProvider>
     <InventoryProvider>
     <CustomerProvider>
     <SupplierProvider>
     <SalesProvider>
-    <MemoryRouter initialEntries={["/"]}>
+    <MemoryRouter initialEntries={[startPath]}>
       <Routes>
         <Route path="/" element={<MainLayout />}>
 
@@ -78,5 +91,6 @@ export default function App() {
     </SupplierProvider>
     </CustomerProvider>
     </InventoryProvider>
+    </SettingsProvider>
   );
 }

@@ -14,7 +14,7 @@ import {
 
 export const navigation = [
   {
-    title: "OVERVIEW",
+    title: "ພາບລວມ",
     items: [
       {
         label: "ໜ້າຫຼັກ",
@@ -24,7 +24,7 @@ export const navigation = [
     ],
   },
   {
-    title: "MANAGEMENT",
+    title: "ການຈັດການ",
     items: [
       {
         label: "ຂາຍອາໄຫຼ່",
@@ -69,7 +69,7 @@ export const navigation = [
     ],
   },
   {
-    title: "SYSTEM",
+    title: "ລະບົບ",
     items: [
       {
         label: "ລາຍງານ",

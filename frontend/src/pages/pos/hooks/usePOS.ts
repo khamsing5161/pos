@@ -3,12 +3,12 @@ import { useState } from "react";
 
 import useInventory from "../../inventory/hooks/useInventory";
 import useSales from "../../sales/useSales";
+import useSettings from "../../settings/useSettings";
 import { packageStatus, soldCount } from "../../package/utils";
 import type { PriceLevel } from "../../customers/types";
 import { levelMarkup } from "../../customers/options";
 import type { InventoryProduct } from "../../inventory/types/inventory.types";
 
-const VAT_RATE = 0.1;
 
 import {
   calculatePayment,
@@ -44,6 +44,7 @@ export default function usePOS() {
   };
 
   const { nextReceiptId, addSale } = useSales();
+  const { settings } = useSettings();
 
   const [priceLevel, setPriceLevelState] =
     useState<PriceLevel>("retail");
@@ -413,8 +414,10 @@ export default function usePOS() {
   const taxableAmount =
     subtotal - safeDiscount;
 
+  const vatRate = settings.vatRate;
+
   const vat = Math.round(
-    taxableAmount * VAT_RATE
+    (taxableAmount * vatRate) / 100
   );
 
   const total =
@@ -541,6 +544,7 @@ export default function usePOS() {
 
       subtotal,
       discount: safeDiscount,
+      vatRate,
       vat,
       total,
 
@@ -594,6 +598,10 @@ export default function usePOS() {
 
       proofName: usesTransfer
         ? payment.proofName
+        : undefined,
+
+      proofImage: usesTransfer
+        ? payment.proofImage
         : undefined,
     };
 
@@ -668,6 +676,7 @@ export default function usePOS() {
 
     subtotal,
     taxableAmount,
+    vatRate,
     vat,
     total,
     itemCount,

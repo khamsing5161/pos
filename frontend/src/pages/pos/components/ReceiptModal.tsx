@@ -3,6 +3,8 @@ import { Printer, CheckCircle, X, Phone } from "lucide-react";
 
 import type { Currency, PaymentMethod, PaymentType, Receipt } from "../types/pos.types";
 import useCustomers from "../../customers/useCustomers";
+import { printInNewTab } from "../../../utils/printWindow";
+import useSettings from "../../settings/useSettings";
 
 interface Props {
   receipt: Receipt;
@@ -10,13 +12,6 @@ interface Props {
   /** Opened from sales history rather than right after a sale. */
   reprint?: boolean;
 }
-
-const shop = {
-  name: "phonthun",
-  phone: "96225558",
-  taxId: "5468541651",
-  hours: "ຈັນ - ສຸກ: 08:00 - 20:00",
-};
 
 const methodLabels: Record<PaymentMethod, string> = {
   cash: "ເງິນສົດ",
@@ -91,6 +86,7 @@ function Check({ checked, label }: { checked: boolean; label: string }) {
 
 export default function ReceiptModal({ receipt, onClose, reprint = false }: Props) {
   const { nameOf } = useCustomers();
+  const { shop } = useSettings().settings;
   const currency: Currency = receipt.currency ?? "LAK";
   const paidCash = receipt.paymentMethod !== "transfer" && num(receipt.cashLAK) > 0;
   const paidTransfer = receipt.paymentMethod !== "cash" && num(receipt.transferAmount) > 0;
@@ -136,17 +132,24 @@ export default function ReceiptModal({ receipt, onClose, reprint = false }: Prop
             {/* HEADER */}
             <div className="flex items-start justify-between gap-6 border-b-[3px] border-cyan-600 pb-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg bg-green-600 text-4xl font-bold text-white">
-                  {shop.name.charAt(0).toUpperCase()}
-                </div>
+                {shop.logo ? (
+                  <img src={shop.logo} alt="" className="h-20 w-20 shrink-0 rounded-lg object-contain" />
+                ) : (
+                  <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg bg-green-600 text-4xl font-bold text-white">
+                    {[...shop.name.trim()][0]?.toUpperCase() ?? ""}
+                  </div>
+                )}
 
                 <div>
                   <h1 className="text-lg font-bold text-slate-900">{shop.name}</h1>
-                  <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
-                    <Phone size={11} className="text-pink-600" />
-                    {shop.phone} · ເລກປະຈຳຕົວຜູ້ເສຍພາສີ: {shop.taxId}
-                  </p>
-                  <p className="text-xs text-slate-500">{shop.hours}</p>
+                  {(shop.phone || shop.taxId) && (
+                    <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
+                      {shop.phone && <Phone size={11} className="text-pink-600" />}
+                      {[shop.phone, shop.taxId && `ເລກປະຈຳຕົວຜູ້ເສຍພາສີ: ${shop.taxId}`].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
+                  {shop.address && <p className="text-xs text-slate-500">{shop.address}</p>}
+                  {shop.hours && <p className="text-xs text-slate-500">{shop.hours}</p>}
                 </div>
               </div>
 
@@ -253,7 +256,7 @@ export default function ReceiptModal({ receipt, onClose, reprint = false }: Prop
                 {num(receipt.discount) > 0 && (
                   <Row label="ສ່ວນຫຼຸດ / Discount" value={`-${lak(receipt.discount)}`} />
                 )}
-                <Row label="VAT (10%)" value={lak(receipt.vat)} />
+                <Row label={`VAT (${receipt.vatRate ?? 10}%)`} value={lak(receipt.vat)} />
 
                 <div className="flex items-center justify-between border-t border-slate-200 pt-3">
                   <span className="font-bold text-slate-900">ຍອດລວມທັງໝົດ / Total</span>
@@ -310,7 +313,7 @@ export default function ReceiptModal({ receipt, onClose, reprint = false }: Prop
             <div className="flex-1" />
 
             <p className="mt-16 text-center text-xs font-medium text-slate-700">
-              ຂອບໃຈທີ່ໃຊ້ບໍລິການ
+              {shop.receiptFooter}
             </p>
           </div>
         </div>
@@ -324,7 +327,12 @@ export default function ReceiptModal({ receipt, onClose, reprint = false }: Prop
           </button>
 
           <button
-            onClick={() => window.print()}
+            onClick={() => {
+              const page = document.getElementById("receipt-print");
+              if (page) printInNewTab(page, `ໃບຮັບເງິນ ${receipt.id}`);
+              // Printing happens in its own tab, so this popup is no longer needed.
+              onClose();
+            }}
             className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-primary py-3 text-white"
           >
             <Printer size={20} />

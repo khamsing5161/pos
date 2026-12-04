@@ -167,10 +167,11 @@ export default function InventoryProvider({ children }: { children: ReactNode })
   };
 
   const deleteProduct = (id: number) => {
-    const usedInPackage = products.some(
+    const packages = products.filter(
       (p) => p.type === "package" && p.items?.some((item) => item.productId === id)
     );
-    if (usedInPackage) return "ສິນຄ້ານີ້ຢູ່ໃນ Package ລົບບໍ່ໄດ້";
+    if (packages.length)
+      return `ລົບບໍ່ໄດ້: ສິນຄ້ານີ້ຢູ່ໃນ Package ${packages.map((p) => `"${p.name}"`).join(", ")} · ກະລຸນາເອົາອອກຈາກ Package ຫຼື ລົບ Package ກ່ອນ`;
 
     setStored((prev) => prev.filter((p) => p.id !== id));
     return null;

@@ -22,8 +22,8 @@ import {
 import useInventory from "../inventory/hooks/useInventory";
 import type { InventoryProduct } from "../inventory/types/inventory.types";
 import { categoryLabel, money } from "../inventory/utils";
-import { generateBarcode } from "../package/utils";
 import BarcodeSvg from "./BarcodeSvg";
+import useBarcodeRoll from "./useBarcodeRoll";
 
 type Tab = "list" | "print" | "scan";
 
@@ -86,14 +86,25 @@ export default function Barcode() {
 
   const allChecked = rows.length > 0 && rows.every((p) => selected.includes(p.id));
 
+  const roll = useBarcodeRoll((value) => {
+    setDraft(value);
+    setEditError("");
+  });
+
   const startEdit = (p: InventoryProduct) => {
+    roll.stop();
     setEditId(p.id);
     setDraft(p.barcode);
     setEditError("");
   };
 
+  const cancelEdit = () => {
+    roll.stop();
+    setEditId(null);
+  };
+
   const saveEdit = () => {
-    if (editId === null) return;
+    if (editId === null || roll.rolling) return;
     const error = setBarcode(editId, draft);
     if (error) return setEditError(error);
     setEditId(null);
@@ -260,7 +271,9 @@ export default function Barcode() {
                           <div>
                             <div className="flex items-center gap-1.5">
                               <input
+                                ref={roll.flashRef}
                                 autoFocus
+                                readOnly={roll.rolling}
                                 value={draft}
                                 onChange={(e) => {
                                   setDraft(e.target.value);
@@ -268,18 +281,24 @@ export default function Barcode() {
                                 }}
                                 onKeyDown={(e) => {
                                   if (e.key === "Enter") saveEdit();
-                                  if (e.key === "Escape") setEditId(null);
+                                  if (e.key === "Escape") cancelEdit();
                                 }}
                                 aria-label="Barcode"
-                                className="w-40 rounded-xl border-2 border-accent px-3 py-1.5 font-mono text-xs outline-none"
+                                className={`w-40 rounded-xl border-2 border-accent px-3 py-1.5 font-mono text-xs outline-none ${roll.rolling ? "text-accent" : ""}`}
                               />
-                              <button type="button" title="ສ້າງອັດຕະໂນມັດ" onClick={() => setDraft(generateBarcode())} className="p-1 text-slate-400 hover:text-accent">
-                                <WandSparkles size={14} />
+                              <button
+                                type="button"
+                                title="ສ້າງອັດຕະໂນມັດ"
+                                onClick={roll.generate}
+                                disabled={roll.rolling}
+                                className={`p-1 hover:text-accent ${roll.rolling ? "text-accent" : "text-slate-400"}`}
+                              >
+                                <WandSparkles size={14} className={roll.rolling ? "animate-spin" : ""} />
                               </button>
-                              <button type="button" title="ບັນທຶກ" onClick={saveEdit} className="p-1 text-emerald-600">
+                              <button type="button" title="ບັນທຶກ" onClick={saveEdit} disabled={roll.rolling} className="p-1 text-emerald-600 disabled:opacity-30">
                                 <Check size={15} />
                               </button>
-                              <button type="button" title="ຍົກເລີກ" onClick={() => setEditId(null)} className="p-1 text-slate-400">
+                              <button type="button" title="ຍົກເລີກ" onClick={cancelEdit} className="p-1 text-slate-400">
                                 <X size={15} />
                               </button>
                             </div>
@@ -296,7 +315,13 @@ export default function Barcode() {
                       </td>
                       <td className={td}>
                         <div className="flex h-9 w-40 items-center overflow-hidden rounded-lg border border-slate-100 bg-white px-2">
-                          <BarcodeSvg value={editId === p.id ? draft.trim() : p.barcode} height={26} width={1} className="h-[26px]" />
+                          <BarcodeSvg
+                            value={editId === p.id ? draft.trim() : p.barcode}
+                            height={26}
+                            width={1}
+                            className={`h-[26px] ${editId === p.id && roll.rolling ? "opacity-30 blur-[1px]" : ""}`}
+                            animateKey={editId === p.id ? roll.doneKey : 0}
+                          />
                         </div>
                       </td>
                       <td className={`${td} text-right font-medium text-accent`}>{money(p.price)}</td>
